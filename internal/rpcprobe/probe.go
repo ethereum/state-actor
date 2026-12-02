@@ -29,11 +29,13 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
 	"net/http"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -81,7 +83,7 @@ func Call(url, method string, params []any) (json.RawMessage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("marshal: %w", err)
 	}
-	resp, err := http.Post(url, "application/json", bytes.NewReader(body)) //nolint:noctx
+	resp, err := post(url, body)
 	if err != nil {
 		return nil, err
 	}
@@ -98,6 +100,25 @@ func Call(url, method string, params []any) (json.RawMessage, error) {
 		return nil, fmt.Errorf("RPC error %d: %s", rpcResp.Error.Code, rpcResp.Error.Message)
 	}
 	return rpcResp.Result, nil
+}
+
+// localPortWait bounds how long post waits for a free local port. Closed
+// connections hold their port in TIME_WAIT for 60s on Linux.
+const localPortWait = 2 * time.Minute
+
+// post sends one JSON-RPC request. A server that closes every connection,
+// as nimbus does (Connection: close), leaves each request's local port in
+// TIME_WAIT, so thousands of calls in a row can use up the ephemeral port
+// range; post then waits for ports to free up instead of failing the call.
+func post(url string, body []byte) (*http.Response, error) {
+	deadline := time.Now().Add(localPortWait)
+	for {
+		resp, err := http.Post(url, "application/json", bytes.NewReader(body)) //nolint:noctx
+		if err == nil || !errors.Is(err, syscall.EADDRNOTAVAIL) || time.Now().After(deadline) {
+			return resp, err
+		}
+		time.Sleep(time.Second)
+	}
 }
 
 // WaitForRPC polls eth_blockNumber every 500ms until either the call
