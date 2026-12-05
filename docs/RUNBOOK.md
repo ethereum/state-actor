@@ -343,7 +343,7 @@ cast chain-id --rpc-url http://<container-ip>:8545   # → 0x539
 
 Reference: `client/erigon/e2e_test.go` (`TestE2ESuite`).
 
-**Generate.** erigon uses cgo (mdbx-go + a vendored commitment lib) — build via Docker.
+**Generate.** erigon uses cgo (mdbx-go + Erigon's own snapshot and commitment code) — build via Docker.
 
 ```bash
 docker build -f Dockerfile.erigon -t state-actor-erigon .
@@ -360,7 +360,7 @@ docker run --rm \
 
 **On-disk layout:**
 
-- `/data/snapshots/` — Erigon v3 flat snapshot `.kv` files (accounts / storage / code / commitment) plus their accessors (`.bt` / `.kvi` / `.kvei`); the state bloat lives here
+- `/data/snapshots/` — Erigon v3 flat snapshot `.kv` files (accounts / storage / code / commitment) plus their accessors (`.bt` / `.kvei`); the commitment domain is in Erigon's commitment v3 format; the state bloat lives here
 - `/data/chaindata/` — a minimal MDBX (genesis header with a patched `stateRoot` + chain config); it stays minimal, the bloat does not live here
 - state-actor runs stock upstream erigon as a CLI (`erigon init`, then the daemon) — no upstream patch
 
@@ -372,7 +372,7 @@ docker run --rm \
 cast chain-id --rpc-url http://<container-ip>:8545   # → 0x539
 ```
 
-**Amsterdam variant.** Add `--fork=amsterdam` to the generate command (Sepolia spec). Boot the erigon binary that `Dockerfile.erigon` builds (the pinned commit `546790a6a7`, which ships the Sepolia `amsterdamTime`), with the flags above. The engine driver must use `engine_forkchoiceUpdatedV4` with `slotNumber` and `targetGasLimit` (erigon rejects V4 attributes without either, with -38003), `engine_getPayloadV6` and `engine_newPayloadV5`. `erigon init` writes the Amsterdam header fields (`blockAccessListHash` = the empty-list hash, `slotNumber` = 0); the stateRoot patch keeps them. Reference: `TestE2ESuiteAmsterdam`.
+**Amsterdam variant.** Add `--fork=amsterdam` to the generate command (Sepolia spec). Boot the erigon binary that `Dockerfile.erigon` builds (the pinned commit, which ships the Sepolia `amsterdamTime`), with the flags above. The engine driver must use `engine_forkchoiceUpdatedV4` with `slotNumber` and `targetGasLimit` (erigon rejects V4 attributes without either, with -38003), `engine_getPayloadV6` and `engine_newPayloadV5`. `erigon init` writes the Amsterdam header fields (`blockAccessListHash` = the empty-list hash, `slotNumber` = 0); the stateRoot patch keeps them. Reference: `TestE2ESuiteAmsterdam`.
 
 ## Nimbus
 

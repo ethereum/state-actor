@@ -4,276 +4,221 @@ package commitment
 
 import (
 	"bytes"
-	"encoding/binary"
+	"context"
+	"fmt"
+	"math/rand/v2"
 	"testing"
 
+	"github.com/erigontech/erigon/db/kv"
+	"github.com/erigontech/erigon/execution/commitment"
+	v3 "github.com/erigontech/erigon/execution/commitment/v3"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core/rawdb"
+	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/ethereum/go-ethereum/rlp"
+	"github.com/ethereum/go-ethereum/trie"
+	"github.com/ethereum/go-ethereum/triedb"
 	"github.com/holiman/uint256"
 
+	"github.com/ethereum/state-actor/internal/erigon/account"
 	"github.com/ethereum/state-actor/internal/streamsort"
 )
 
-// collectBranches drains res.BranchIterate into a map for byte-level test
-// assertions (production streams BranchIterate; it never materializes this).
-func collectBranches(t *testing.T, res *Result) map[string][]byte {
-	t.Helper()
-	m := make(map[string][]byte)
-	if err := res.BranchIterate(func(k, v []byte) error {
-		m[string(k)] = append([]byte(nil), v...)
-		return nil
-	}); err != nil {
-		t.Fatalf("collectBranches: %v", err)
-	}
-	return m
+type testAccount struct {
+	addr    common.Address
+	nonce   uint64
+	balance uint64
+	code    []byte
+	storage map[common.Hash]common.Hash
 }
 
-// TestEmptyAllocReturnsEmptyTrieRoot pins the canonical empty-trie
-// root and verifies ComputeGenesisRoot bottoms out cleanly when fed no
-// accounts. The expected hash is keccak256(rlp("")) =
-// 0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421.
-func TestEmptyAllocReturnsEmptyTrieRoot(t *testing.T) {
-	res, err := ComputeGenesisRootFromAccounts(nil)
-	if err != nil {
-		t.Fatalf("ComputeGenesisRootFromAccounts([]): %v", err)
-	}
-	defer res.CloseBranches()
-	emptyTrieRoot := common.HexToHash("0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421")
-	if res.Root != emptyTrieRoot {
-		t.Errorf("empty alloc root mismatch:\n  got:  %s\n  want: %s", res.Root.Hex(), emptyTrieRoot.Hex())
-	}
-	if n := len(collectBranches(t, &res)); n != 0 {
-		t.Errorf("empty alloc emitted %d branch nodes; expected 0", n)
-	}
-}
-
-// TestSingleEOAProducesDeterministicRoot pins the root for a single
-// alloc entry as a deterministic regression target. The exact value
-// here is recorded the FIRST time the test runs; subsequent runs must
-// match.
-func TestSingleEOAProducesDeterministicRoot(t *testing.T) {
-	bal := uint256.NewInt(0).Mul(uint256.NewInt(1_000_000_000), uint256.NewInt(1_000_000_000)) // 1e18
-	accounts := []Account{{
-		Address: common.HexToAddress("0x000000000000000000000000000000000000beef"),
-		Nonce:   3,
-		Balance: bal,
-	}}
-	res, err := ComputeGenesisRootFromAccounts(accounts)
-	if err != nil {
-		t.Fatalf("ComputeGenesisRoot: %v", err)
-	}
-	defer res.CloseBranches()
-	branches := collectBranches(t, &res)
-
-	// Two invocations with identical input must agree.
-	res2, err := ComputeGenesisRootFromAccounts(accounts)
-	if err != nil {
-		t.Fatalf("ComputeGenesisRoot (2nd): %v", err)
-	}
-	defer res2.CloseBranches()
-	if res.Root != res2.Root {
-		t.Errorf("non-deterministic: %s vs %s", res.Root.Hex(), res2.Root.Hex())
-	}
-	if !bytes.Equal(branchNodesBytes(branches), branchNodesBytes(collectBranches(t, &res2))) {
-		t.Error("non-deterministic branch nodes")
-	}
-	if (res.Root == common.Hash{}) {
-		t.Error("got zero hash for non-empty alloc")
-	}
-	t.Logf("single-EOA root: %s (%d branch nodes)", res.Root.Hex(), len(branches))
-}
-
-// TestContractWithStorageProducesRoot exercises the storage-touch path:
-// a contract with 3 storage slots + balance + code. Verifies that
-// branch nodes are emitted (commitment trie has structure) and the
-// root is deterministic.
-func TestContractWithStorageProducesRoot(t *testing.T) {
-	addr := common.HexToAddress("0x0000000000000000000000000000000000c0ffee")
-	bal := uint256.NewInt(42)
-	code := []byte{0x60, 0x80, 0x60, 0x40, 0x52, 0x60, 0x05, 0x60, 0x00, 0x55} // PUSH1 5 PUSH1 0 SSTORE
-	storage := map[common.Hash]common.Hash{
-		common.BigToHash(uint256.NewInt(0).ToBig()):      common.BigToHash(uint256.NewInt(100).ToBig()),
-		common.BigToHash(uint256.NewInt(1).ToBig()):      common.BigToHash(uint256.NewInt(200).ToBig()),
-		common.BigToHash(uint256.NewInt(0x1000).ToBig()): common.BigToHash(uint256.NewInt(0xdeadbeef).ToBig()),
-	}
-	accounts := []Account{{
-		Address: addr,
-		Nonce:   1,
-		Balance: bal,
-		Code:    code,
-		Storage: storage,
-	}}
-	res, err := ComputeGenesisRootFromAccounts(accounts)
-	if err != nil {
-		t.Fatalf("ComputeGenesisRoot: %v", err)
-	}
-	if (res.Root == common.Hash{}) {
-		t.Error("got zero hash for non-empty alloc with storage")
-	}
-	defer res.CloseBranches()
-	if n := len(collectBranches(t, &res)); n == 0 {
-		t.Error("expected at least one branch node for contract+storage alloc")
-	} else {
-		t.Logf("contract+3slots root: %s (%d branch nodes)", res.Root.Hex(), n)
-	}
-}
-
-// TestComputeGenesisRoot_IncludesRootBranch is the regression gate for
-// the bug where the engine path returned the root hash without
-// persisting the root trie's deferred branch updates (fixed then by an
-// explicit flush; ParallelPatriciaHashed.Process now applies them,
-// root included). Without them the branch row set would be missing
-// the root-level (depth-0) branch entry, producing silent state-root
-// divergence at any alloc that lands in 16+ distinct first nibbles.
-//
-// The fixture: 16 EOAs with addresses chosen so their keccak256 hashes
-// span all 16 first nibbles. The resulting trie has a 16-cell root
-// branch — exactly the structure that exposes the bug. The leaves of
-// a single-leaf-per-nibble trie are stored inline in the root branch
-// (no extra branch nodes), so a missing root branch means
-// zero branch rows.
-func TestComputeGenesisRoot_IncludesRootBranch(t *testing.T) {
-	accounts := generateAccountsSpanningAllFirstNibbles(t)
-	if len(accounts) != 16 {
-		t.Fatalf("fixture should have 16 accounts; got %d", len(accounts))
-	}
-	res, err := ComputeGenesisRootFromAccounts(accounts)
-	if err != nil {
-		t.Fatalf("ComputeGenesisRootFromAccounts: %v", err)
-	}
-	defer res.CloseBranches()
-	if (res.Root == common.Hash{}) {
-		t.Fatal("expected non-zero root for 16-account alloc")
-	}
-	branches := collectBranches(t, &res)
-	if len(branches) == 0 {
-		t.Fatalf("expected ≥ 1 branch node for 16-account alloc spanning all first nibbles; got 0 — the root-level branch was not persisted")
-	}
-	t.Logf("16-account root: %s (%d branch nodes)", res.Root.Hex(), len(branches))
-}
-
-// generateAccountsSpanningAllFirstNibbles produces 16 Accounts whose
-// keccak256(addr) bytes start with each of the 16 hex nibbles. Brute-
-// force search; on typical machines this terminates within milliseconds.
-func generateAccountsSpanningAllFirstNibbles(t *testing.T) []Account {
-	t.Helper()
-	seen := make(map[byte]Account, 16)
-	for i := uint64(0); len(seen) < 16; i++ {
-		var addr common.Address
-		binary.BigEndian.PutUint64(addr[12:], i+1)
-		firstNibble := crypto.Keccak256Hash(addr[:])[0] >> 4
-		if _, ok := seen[firstNibble]; ok {
-			continue
+// TestBuildMatchesErigonAndMPT builds each alloc with Build and with Erigon's own v3 trie from
+// empty, and requires the same records byte for byte and geth's MPT root.
+func TestBuildMatchesErigonAndMPT(t *testing.T) {
+	src := rand.NewChaCha8([32]byte{1})
+	rng := rand.New(src)
+	slots := func(n int) map[common.Hash]common.Hash {
+		m := make(map[common.Hash]common.Hash, n)
+		for len(m) < n {
+			var k, v common.Hash
+			src.Read(k[:])
+			src.Read(v[31-rng.IntN(32):])
+			if v != (common.Hash{}) {
+				m[k] = v
+			}
 		}
-		seen[firstNibble] = Account{
-			Address: addr,
-			Nonce:   i + 1,
-			Balance: uint256.NewInt(1000 + i),
+		return m
+	}
+	randomAlloc := func(n int) []testAccount {
+		accts := make([]testAccount, n)
+		for i := range accts {
+			a := &accts[i]
+			src.Read(a.addr[:])
+			a.nonce, a.balance = rng.Uint64N(3), rng.Uint64()>>rng.UintN(64)
+			switch i % 4 {
+			case 1:
+				a.code = []byte{0x60, byte(i)}
+			case 2:
+				a.code, a.storage = []byte{0x60, byte(i), 0x55}, slots(1+rng.IntN(3))
+			case 3:
+				a.storage = slots(rng.IntN(60))
+			}
 		}
-		if i > 100_000 {
-			t.Fatalf("could not find 16 distinct first nibbles within %d attempts (got %d)", i, len(seen))
+		accts[0].storage = slots(5000)
+		return accts
+	}
+	// Two addresses whose keccaks share a first nibble give a root extension.
+	var shared []testAccount
+	for i := 0; len(shared) < 2; i++ {
+		a := testAccount{addr: common.BytesToAddress([]byte{byte(i + 1)}), balance: 1}
+		if k := AccountKey(a.addr); len(shared) == 0 || k[0]>>4 == AccountKey(shared[0].addr)[0]>>4 {
+			shared = append(shared, a)
 		}
 	}
-	out := make([]Account, 0, 16)
-	for _, a := range seen {
-		out = append(out, a)
-	}
-	return out
-}
-
-func branchNodesBytes(m map[string][]byte) []byte {
-	out := make([]byte, 0)
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	// stable order
-	for i := 1; i < len(keys); i++ {
-		for j := i; j > 0 && keys[j] < keys[j-1]; j-- {
-			keys[j], keys[j-1] = keys[j-1], keys[j]
-		}
-	}
-	for _, k := range keys {
-		out = append(out, []byte(k)...)
-		out = append(out, m[k]...)
-	}
-	return out
-}
-
-// TestResultBranchLifetime pins the M1c ownership contract: the branch store
-// RETAINED on Result survives ComputeGenesisRoot's return, BranchIterate
-// yields the identical row set (repeatably), and CloseBranches is idempotent
-// with BranchIterate failing loudly afterwards.
-func TestResultBranchLifetime(t *testing.T) {
-	accounts := make([]Account, 0, 64)
-	for i := 0; i < 64; i++ {
-		var addr common.Address
-		addr[0], addr[19] = byte(i+1), byte(i)
-		accounts = append(accounts, Account{
-			Address: addr,
-			Nonce:   uint64(i + 1),
-			Balance: uint256.NewInt(uint64(1000 * (i + 1))),
+	for name, alloc := range map[string][]testAccount{
+		"empty":           nil,
+		"one account":     {{addr: common.HexToAddress("0xbeef"), balance: 7}},
+		"one slot":        {{addr: common.HexToAddress("0xc0ffee"), nonce: 1, code: []byte{0x00}, storage: slots(1)}},
+		"root extension":  shared,
+		"random accounts": randomAlloc(3000),
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, gotRoot := buildRecords(t, alloc)
+			want, wantRoot := erigonRecords(t, alloc)
+			if gotRoot != wantRoot {
+				t.Fatalf("root %x, Erigon's %x", gotRoot, wantRoot)
+			}
+			if mpt := mptRoot(t, alloc); gotRoot != mpt {
+				t.Fatalf("root %x, MPT %x", gotRoot, mpt)
+			}
+			if len(got) != len(want) {
+				t.Fatalf("%d records, Erigon has %d", len(got), len(want))
+			}
+			for k, v := range want {
+				if !bytes.Equal(got[k], v) {
+					t.Fatalf("record %x = %x, Erigon's %x", k, got[k], v)
+				}
+			}
 		})
 	}
-	// Build the 16-store partition + call ComputeGenesisRoot DIRECTLY (not
-	// the FromAccounts wrapper, which closes the branches itself).
-	stores := make([]*streamsort.Store, 0, NumInputParts)
-	defer func() {
-		for _, s := range stores {
-			s.Close()
-		}
-	}()
-	for i := 0; i < NumInputParts; i++ {
-		s, err := streamsort.New("")
+}
+
+func buildRecords(t *testing.T, alloc []testAccount) (map[string][]byte, common.Hash) {
+	parts := make([]*streamsort.Store, NumInputParts)
+	for i := range parts {
+		s, err := streamsort.New(t.TempDir())
 		if err != nil {
-			t.Fatalf("streamsort.New[%d]: %v", i, err)
+			t.Fatal(err)
 		}
-		stores = append(stores, s)
+		t.Cleanup(func() { s.Close() })
+		parts[i] = s
 	}
-	for _, a := range accounts {
-		acctBytes := EncodeAccountUpdate(a.Nonce, a.Balance, nil)
-		if err := stores[InputPart(a.Address[:])].Put(a.Address[:], acctBytes); err != nil {
-			t.Fatalf("put: %v", err)
+	for _, a := range alloc {
+		key := AccountKey(a.addr)
+		acct := account.Account{Nonce: a.nonce, CodeHash: account.EmptyCodeHash}
+		acct.Balance.SetUint64(a.balance)
+		if len(a.code) > 0 {
+			acct.CodeHash = crypto.Keccak256Hash(a.code)
+		}
+		put(t, parts[Part(key[:])], key[:], account.SerialiseV3(acct))
+		for slot, v := range a.storage {
+			put(t, parts[Part(key[:])], StorageKey(&key, slot), bytes.TrimLeft(v[:], "\x00"))
 		}
 	}
-	for i := range stores {
-		if err := stores[i].Finalize(); err != nil {
-			t.Fatalf("finalize[%d]: %v", i, err)
-		}
-	}
-
-	res, err := ComputeGenesisRoot(stores, "", KeyingPlain)
+	res, err := Build(parts, t.TempDir(), 7)
 	if err != nil {
-		t.Fatalf("ComputeGenesisRoot: %v", err)
+		t.Fatal(err)
 	}
-
-	collect := func() (map[string][]byte, uint64) {
-		m := make(map[string][]byte)
-		var n uint64
-		if err := res.BranchIterate(func(k, v []byte) error {
-			m[string(k)] = append([]byte(nil), v...)
-			n++
-			return nil
-		}); err != nil {
-			t.Fatalf("BranchIterate: %v", err)
+	defer res.Close()
+	records := map[string][]byte{}
+	var prev []byte
+	if err := res.Iterate(func(k, v []byte) bool {
+		if prev != nil && bytes.Compare(prev, k) >= 0 {
+			t.Fatalf("key %x after %x", k, prev)
 		}
-		return m, n
+		prev = bytes.Clone(k)
+		records[string(k)] = bytes.Clone(v)
+		return true
+	}); err != nil {
+		t.Fatal(err)
 	}
-	first, n1 := collect()
-	second, n2 := collect() // repeatable until CloseBranches
-	if n1 != res.BranchCount || n2 != res.BranchCount {
-		t.Fatalf("BranchIterate row counts %d/%d != BranchCount %d", n1, n2, res.BranchCount)
+	if uint64(len(records)) != res.Count {
+		t.Fatalf("Iterate yielded %d entries, Count %d", len(records), res.Count)
 	}
-	if len(first) == 0 {
-		t.Fatal("no branches retained — Result.branches lost")
+	state := records[string(commitment.KeyCommitmentV3State)]
+	delete(records, string(commitment.KeyCommitmentV3State))
+	blockNum, txNum, root, err := commitment.DecodeCommitmentV3State(state)
+	if err != nil || blockNum != 0 || txNum != 7 || !bytes.Equal(root, res.Root[:]) {
+		t.Fatalf("state row %x: block %d tx %d root %x err %v", state, blockNum, txNum, root, err)
 	}
-	if !bytes.Equal(branchNodesBytes(first), branchNodesBytes(second)) {
-		t.Fatal("BranchIterate not repeatable: byte sets differ across calls")
-	}
+	return records, res.Root
+}
 
-	res.CloseBranches()
-	res.CloseBranches() // idempotent
-	if err := res.BranchIterate(func(k, v []byte) error { return nil }); err == nil {
-		t.Fatal("BranchIterate after CloseBranches should error")
+func put(t *testing.T, s *streamsort.Store, k, v []byte) {
+	if err := s.Put(k, v); err != nil {
+		t.Fatal(err)
 	}
+}
+
+// recordStore is a PatriciaContext over a map, enough for Erigon's v3 trie, which reads and
+// writes records only.
+type recordStore struct{ m map[string][]byte }
+
+func (s *recordStore) Branch(prefix []byte) ([]byte, kv.Step, error) {
+	return s.m[string(prefix)], 0, nil
+}
+
+func (s *recordStore) PutBranch(prefix, data, _ []byte) error {
+	if len(data) == 0 {
+		delete(s.m, string(prefix))
+	} else {
+		s.m[string(prefix)] = bytes.Clone(data)
+	}
+	return nil
+}
+
+func (s *recordStore) Account([]byte) (*commitment.Update, error) {
+	return nil, fmt.Errorf("unexpected account read")
+}
+
+func (s *recordStore) Storage([]byte) (*commitment.Update, error) {
+	return nil, fmt.Errorf("unexpected storage read")
+}
+
+func erigonRecords(t *testing.T, alloc []testAccount) (map[string][]byte, common.Hash) {
+	store := &recordStore{m: map[string][]byte{}}
+	tr, _ := v3.NewTrie(t.TempDir())
+	tr.ResetContext(store)
+	feed := &commitment.Feed{}
+	for _, a := range alloc {
+		u := &commitment.Update{Flags: commitment.BalanceUpdate | commitment.NonceUpdate | commitment.CodeUpdate, Nonce: a.nonce, CodeHash: [32]byte(crypto.Keccak256Hash(a.code))}
+		u.Balance.SetUint64(a.balance)
+		fa := commitment.FeedAccount{Hash: crypto.Keccak256Hash(a.addr[:]), Update: u}
+		for slot, v := range a.storage {
+			fa.Slots = append(fa.Slots, commitment.FeedSlot{Hash: crypto.Keccak256Hash(slot[:]), Value: bytes.TrimLeft(v[:], "\x00")})
+		}
+		feed.Accounts = append(feed.Accounts, fa)
+		feed.Keys += 1 + len(fa.Slots)
+	}
+	root, err := tr.(*v3.Trie).ProcessFeed(context.Background(), feed, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store.m, common.BytesToHash(root)
+}
+
+func mptRoot(t *testing.T, alloc []testAccount) common.Hash {
+	db := triedb.NewDatabase(rawdb.NewMemoryDatabase(), nil)
+	accounts := trie.NewEmpty(db)
+	for _, a := range alloc {
+		storage := trie.NewEmpty(db)
+		for k, v := range a.storage {
+			enc, _ := rlp.EncodeToBytes(bytes.TrimLeft(v[:], "\x00"))
+			storage.MustUpdate(crypto.Keccak256(k[:]), enc)
+		}
+		acct, _ := rlp.EncodeToBytes(&types.StateAccount{Nonce: a.nonce, Balance: uint256.NewInt(a.balance), Root: storage.Hash(), CodeHash: crypto.Keccak256(a.code)})
+		accounts.MustUpdate(crypto.Keccak256(a.addr[:]), acct)
+	}
+	return accounts.Hash()
 }

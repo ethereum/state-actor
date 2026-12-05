@@ -10,8 +10,9 @@
 // header consistent with the snapshot-tier bloat state.
 //
 // Build: requires the cgo_erigon tag, which pulls in
-// github.com/erigontech/mdbx-go for the header-patch MDBX write +
-// cgo_erigon_commitment for the HexPatriciaHashed commitment vendor.
+// github.com/erigontech/mdbx-go for the header-patch MDBX write, and
+// cgo_erigon_commitment, which writes the snapshot files and the
+// commitment v3 records with the pinned Erigon's own code.
 // Without the tag, run_stub.go returns a clear error directing the user
 // at Dockerfile.erigon.
 //

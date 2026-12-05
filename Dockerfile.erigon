@@ -3,25 +3,16 @@
 # cgo_erigon_commitment tags AND embeds the pinned `erigon` CLI binary.
 #
 # Build tags:
-#   - cgo_erigon: pulls in erigontech/mdbx-go for direct MDBX writes
-#     (Phase B: storage drain into TblStorageVals + history tables).
-#   - cgo_erigon_commitment: enables the vendored HexPatriciaHashed
-#     commitment trie via github.com/erigontech/erigon. Phases C+D —
-#     state-actor computes HPH over the post-Phase-B alloc, writes
-#     branch nodes to TblCommitmentVals, patches block 0's
-#     header.stateRoot. Skips the daemon's first-FCU commitment rebuild.
+#   - cgo_erigon: pulls in erigontech/mdbx-go for the MDBX patches
+#     (genesis header stateRoot, fat genesis, sync stages).
+#   - cgo_erigon_commitment: imports github.com/erigontech/erigon to
+#     write the state snapshot files and the commitment v3 records with
+#     the pinned Erigon's own code.
 #   - gofuzz: disables Erigon's bundled secp256k1 to avoid CGO
 #     duplicate-symbol link errors against geth's secp256k1.
 #
-# Phase pipeline at runtime:
-#   1. state-actor writes genesis.json (header+code; autofill-contract
-#      storage held back).
-#   2. exec `erigon init` — populates AccountVals, CodeVals, Headers,
-#      ConfigTable, SyncStage, DBSchemaVersion.
-#   3. WriteAlloc — Phase B direct-MDBX storage drain (PreAlloc iter +
-#      autofill side-data) into TblStorageVals + 3 history tables.
-#   4. runCommitmentPhase — Phase C+D: ComputeGenesisRoot → write
-#      branches to TblCommitmentVals → patch block 0 header.
+# Runtime: `erigon init` writes a minimal MDBX, state-actor writes the
+# accounts/storage/code/commitment snapshot files and patches block 0.
 #
 # Run:
 #   docker build -f Dockerfile.erigon -t state-actor-erigon:latest .
@@ -53,18 +44,16 @@ ENV CGO_ENABLED=1
 WORKDIR /app
 
 # Clone Erigon at the pinned main commit. It writes the current (v2.x)
-# snapshot file versions and carries EIP-7928 block-access lists. Every
-# snapshot file state-actor emits goes through this tree's own writers
-# (internal/erigon/erigonfiles), so the format follows this pin. The
-# committed go.mod is Erigon-FREE so
+# state file versions and commitment v3. Every snapshot file state-actor
+# emits goes through this tree's own writers (internal/erigon/erigonfiles),
+# so the format follows this pin. The committed go.mod is Erigon-FREE so
 # every other client's build (none import erigontech/erigon) resolves
 # without it — only this stage needs it. We clone the exact source tree to
 # /erigon-src and inject the require + a local replace pointing there
-# (below), giving the commitment vendor its dependency without poisoning
-# the Go module proxy with pseudo-versions.
+# (below), without poisoning the Go module proxy with pseudo-versions.
 RUN git clone https://github.com/erigontech/erigon.git /erigon-src \
     && cd /erigon-src \
-    && git checkout 546790a6a7fce7865ef1bc54d64baab224f07cdf
+    && git checkout 46f7185138015f817ddc9f54a17a302bdaae27f8
 
 # No patches applied — the daemon runs STOCK upstream Erigon. The
 # block-2 "wrong trie root" stall is fixed entirely state-actor-side
@@ -108,14 +97,12 @@ RUN mkdir -p /out && go build -mod=mod -tags "cgo_erigon cgo_erigon_commitment g
 # Also build the erigon binary from /erigon-src (stock upstream, no
 # patches). The daemon launched by scripts/run-bloatnet.sh uses THIS
 # binary, not the upstream image — building it here keeps the daemon
-# pinned to the exact commit (546790a6a7) state-actor's commitment
-# vendor depends on.
+# at the exact commit whose file format state-actor writes.
 #
 # `unset GOFLAGS` is critical: the state-actor build above sets
-# GOFLAGS=-tags=cgo_erigon,cgo_erigon_commitment,gofuzz which is
-# specific to state-actor's vendored Erigon import path. Building
-# upstream erigon's own cmd/erigon with those tags fails (tags refer
-# to packages that exist in state-actor but not upstream).
+# GOFLAGS=-tags=cgo_erigon,cgo_erigon_commitment,gofuzz, which is
+# specific to state-actor. Building upstream erigon's own cmd/erigon
+# with those tags fails.
 RUN cd /erigon-src && \
     unset GOFLAGS && \
     go mod download -x 2>&1 | tail -5 && \
@@ -148,8 +135,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # state-actor binary (cgo_erigon-tagged).
 COPY --from=builder /out/state-actor /usr/local/bin/state-actor
 
-# erigon binary built from /erigon-src (stock upstream, pinned commit
-# 546790a6a7). The state-actor generation phase and the bench daemon
+# erigon binary built from /erigon-src (stock upstream, the pinned
+# commit). The state-actor generation phase and the bench daemon
 # BOTH exec this binary. PATH inheritance from the debian-slim base
 # includes /usr/local/bin so name-only lookup finds it.
 COPY --from=builder /out/erigon /usr/local/bin/erigon

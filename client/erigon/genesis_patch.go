@@ -30,7 +30,7 @@ const (
 )
 
 // Bucket names — verbatim from upstream Erigon's kv.* constants
-// (db/kv/tables.go on commit 546790a6a7). Note: kv.Headers's string is
+// (db/kv/tables.go at the pinned commit). Note: kv.Headers's string is
 // "Header" (singular) and kv.HeadBlockKey / kv.HeadHeaderKey are
 // SINGLE-KEY tables whose own bucket name doubles as the only key in
 // them — that's upstream's convention, not a state-actor invention.
@@ -123,7 +123,7 @@ func strictGet(txn *mdbx.Txn, dbi mdbx.DBI, key []byte, label string) ([]byte, e
 // emits all bloat into the snapshot tier — the daemon's first FCU
 // recomputes commitment over visible (snapshot) state and rejects the
 // erigon-init root. This patch overwrites that Root with the
-// HPH-over-everything value computed by commitment.ComputeGenesisRoot.
+// state root computed by commitment.Build.
 //
 // Without the full re-key (only Header[oldKey] = newRLP, the
 // pre-2026-05-30 behavior), the resulting MDBX is four-way
