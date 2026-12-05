@@ -23,6 +23,6 @@
 //
 // NOT an RLP encoding, and NOT the bytes geth/reth use for MPT leaves.
 // Erigon stores domain values in this format and recomputes the MPT
-// (state) root separately via its HexPatriciaHashed commitment tree
-// (see internal/erigon/commitment).
+// (state) root separately in its commitment domain (see
+// internal/erigon/commitment).
 package account

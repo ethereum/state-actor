@@ -35,7 +35,6 @@
 package streamsort
 
 import (
-	"bytes"
 	"fmt"
 	"log"
 	"math"
@@ -55,22 +54,13 @@ const MemTableSize = 256 << 20
 
 const (
 	batchFlushBytes = 64 << 20
-	// defaultBlockCacheBytes is small because the default workload is a
-	// single sequential scan (Iterate). Callers with random-access read
-	// workloads (e.g. ConcurrentPatriciaHashed touching a multi-GiB
-	// commitmentInputStore via subtreeCtx.Get on every leaf) should pass
-	// a larger value via NewWithOptions — see comment on Options.BlockCacheBytes.
-	defaultBlockCacheBytes = 8 << 20
+	// blockCacheBytes is small because the workload is sequential scans.
+	blockCacheBytes = 8 << 20
 )
 
 // Options is the optional configuration for NewWithOptions. Zero-value
 // fields fall back to package defaults.
 type Options struct {
-	// BlockCacheBytes overrides the Pebble block cache size (default
-	// 8 MiB — sized for sequential scans). Random-read workloads against
-	// multi-GiB stores need a cache sized to their working set.
-	BlockCacheBytes int64
-
 	// MemTableBytes overrides the per-memtable arena size (default
 	// MemTableSize, 256 MiB). Arenas are C-malloc'd under cgo — off the Go
 	// heap, invisible to GOMEMLIMIT — and up to 2 are live per store, so
@@ -129,15 +119,11 @@ func NewWithOptions(workDir string, opts Options) (*Store, error) {
 		return nil, fmt.Errorf("streamsort: mkdir temp: %w", err)
 	}
 
-	cacheSize := int64(defaultBlockCacheBytes)
-	if opts.BlockCacheBytes > 0 {
-		cacheSize = opts.BlockCacheBytes
-	}
 	memTableSize := uint64(MemTableSize)
 	if opts.MemTableBytes > 0 {
 		memTableSize = uint64(opts.MemTableBytes)
 	}
-	cache := pebble.NewCache(cacheSize)
+	cache := pebble.NewCache(blockCacheBytes)
 	pebbleOpts := &pebble.Options{
 		DisableWAL:                  true,
 		MemTableSize:                memTableSize,
@@ -300,8 +286,7 @@ func (s *Store) Iterate(yield func(key, value []byte) error) error {
 	// Auto-finalize on first read. A single-phase caller (fill the store,
 	// then read it back) need not call Finalize explicitly. Concurrent
 	// producers MUST still Finalize explicitly before any reader starts —
-	// otherwise a read could seal the store mid-production. erigon's
-	// parallel-HPH path does exactly that. Finalize is idempotent and
+	// otherwise a read could seal the store mid-production. Finalize is idempotent and
 	// goroutine-safe, so this is a no-op when already finalized.
 	if !s.finalized.Load() {
 		if err := s.Finalize(); err != nil {
@@ -330,9 +315,8 @@ func (s *Store) Iterate(yield func(key, value []byte) error) error {
 
 // Cursor is a forward pull-iterator over a finalized Store. Unlike Iterate
 // (callback-driven, one store at a time), the CALLER drives advancement, so
-// several Cursors over different Stores can be interleaved — e.g. a
-// deterministic round-robin merge across the 16 nibble-partitioned commitment
-// sub-stores, where every chunk must span all first-nibbles. Not goroutine-safe
+// several Cursors over different Stores can be interleaved, as in a k-way
+// merge of sorted stores. Not goroutine-safe
 // (one Cursor per goroutine); Close exactly once (holds a reader ref meanwhile).
 type Cursor struct {
 	s    *Store
@@ -382,65 +366,6 @@ func (c *Cursor) Close() error {
 	err := c.iter.Close()
 	c.iter = nil
 	c.s.readers.Done()
-	return err
-}
-
-// Getter is a reusable point-lookup over a finalized Store backed by ONE
-// long-lived pebble.Iterator. For a caller that Gets keys in ASCENDING order —
-// the engine-fallback commitment walk over a hashed-key-sorted sub-store
-// (the default Direct-Drive Fold uses Cursor streams instead) — SeekGE
-// stays within the currently-open sstable and skips the
-// per-call iterator construction (the profiled newIters cost) that Store.Get
-// (db.Get) pays on every call. Not goroutine-safe (one Getter per goroutine);
-// Close exactly once (holds a reader ref meanwhile).
-type Getter struct {
-	s    *Store
-	iter *pebble.Iterator
-}
-
-// NewGetter finalizes the store if needed and returns a reusable Getter.
-func (s *Store) NewGetter() (*Getter, error) {
-	if s.closed.Load() {
-		return nil, fmt.Errorf("streamsort: NewGetter after Close")
-	}
-	if !s.finalized.Load() {
-		if err := s.Finalize(); err != nil {
-			return nil, err
-		}
-	}
-	s.readers.Add(1)
-	iter, err := s.db.NewIter(nil)
-	if err != nil {
-		s.readers.Done()
-		return nil, fmt.Errorf("streamsort: NewGetter NewIter: %w", err)
-	}
-	return &Getter{s: s, iter: iter}, nil
-}
-
-// Get returns the value for key, or (nil, nil) if the key is absent. The
-// returned slice is copied out of Pebble's buffer. Callers that issue keys in
-// ascending order get the reused-iterator fast path.
-func (g *Getter) Get(key []byte) ([]byte, error) {
-	if !g.iter.SeekGE(key) {
-		return nil, g.iter.Error()
-	}
-	if !bytes.Equal(g.iter.Key(), key) {
-		return nil, g.iter.Error()
-	}
-	v := g.iter.Value()
-	out := make([]byte, len(v))
-	copy(out, v)
-	return out, g.iter.Error()
-}
-
-// Close releases the iterator and the reader ref. Idempotent.
-func (g *Getter) Close() error {
-	if g.iter == nil {
-		return nil
-	}
-	err := g.iter.Close()
-	g.iter = nil
-	g.s.readers.Done()
 	return err
 }
 

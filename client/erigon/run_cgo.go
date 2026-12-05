@@ -6,10 +6,9 @@
 // storage / code / commitment) into Erigon's flat snapshot .kv files and
 // patches block 0's stateRoot to the snapshot-tier root.
 //
-// The cgo_erigon build imports github.com/erigontech/erigon only for the
-// commitment-root computation (internal/erigon/commitment, behind
-// cgo_erigon_commitment); the erigon daemon itself is invoked as a CLI
-// from the Docker image built by Dockerfile.erigon.
+// The cgo_erigon_commitment build imports github.com/erigontech/erigon to
+// write the snapshot files and the commitment records; the erigon daemon
+// itself is invoked as a CLI from the Docker image built by Dockerfile.erigon.
 
 package erigon
 
@@ -150,7 +149,7 @@ func runImpl(ctx context.Context, cfg generator.Config, opts Options) (*generato
 
 	// 7. Streaming snapshot orchestrator: write the
 	// accounts/storage/code/commitment .kv snapshot files + the FS
-	// preconditions (salt-state.txt, erigondb.toml), compute the HPH
+	// preconditions (salt-state.txt, erigondb.toml), compute the
 	// commitment root over the post-bloat state, and patch block 0's
 	// header.stateRoot so the daemon's first FCU validates.
 	root, err := writeSnapshots(ctx, cfg, foundational, stats)
@@ -211,7 +210,7 @@ type FoundationalAlloc struct {
 // erigon init writes to MDBX is the per-fork system contracts that
 // Erigon's WriteGenesisBlock auto-adds, plus chain-config tables.
 // patchGenesisHeaderStateRoot overwrites block 0's stateRoot with
-// the HPH-over-(foundational+autofill) value once writeSnapshots
+// the root over (foundational+autofill) once writeSnapshots
 // completes.
 func buildAllocMap(cfg generator.Config) (*FoundationalAlloc, *generator.Stats, error) {
 	foundational := &FoundationalAlloc{Spec: make(map[common.Address]*allocAccount)}

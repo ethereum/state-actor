@@ -17,7 +17,7 @@ import (
 
 // TestErigonGoldenStateRoot pins erigon to entitygen.CanonicalOsakaMPTRoot
 // for the canonical auto-fill config. This is the cross-client invariant
-// that erigon's snapshot-tier HPH commitment root equals the MPT state
+// that erigon's snapshot-tier commitment root equals the MPT state
 // root every other client produces for the same entities. Any drift in
 // the erigon writer that shifts the state root fails here and requires a
 // coordinated update of CanonicalOsakaMPTRoot + all client goldens.
