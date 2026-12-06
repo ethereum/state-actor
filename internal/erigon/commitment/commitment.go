@@ -194,6 +194,8 @@ func (r *Result) Iterate(yield func(key, value []byte) bool) error {
 	if r.root[0] != nil && !yield(r.root[0], r.root[1]) {
 		return nil
 	}
+	// Each sink holds its part's account records and its part's storage records, so the sinks
+	// interleave and are merged.
 	h := make(cursorHeap, 0, len(r.sinks))
 	defer func() {
 		for _, c := range h {
@@ -209,9 +211,7 @@ func (r *Result) Iterate(yield func(key, value []byte) bool) error {
 			h = append(h, c)
 			continue
 		}
-		err = c.Err()
-		_ = c.Close()
-		if err != nil {
+		if err := errors.Join(c.Err(), c.Close()); err != nil {
 			return err
 		}
 	}
