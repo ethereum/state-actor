@@ -629,14 +629,14 @@ func writeSnapshots(
 	// put tens of GB of scratch on tmpfs (RAM) on the bench host. The state
 	// row anchors genesis at txNum StepSize-1 (the fat genesis), so block 1
 	// resumes at step 1, above the frozen [0,1) range (see fullRange).
-	foldStart := time.Now()
+	buildStart := time.Now()
 	result, err := internalcommitment.Build(commitmentInputStores, cfg.DBPath, internalerigon.StepSize-1)
 	if err != nil {
 		return common.Hash{}, fmt.Errorf("writeSnapshots: build commitment: %w", err)
 	}
 	defer result.Close()
 	if cfg.Verbose {
-		fmt.Printf("client/erigon: timing commitment build %s\n", time.Since(foldStart).Round(time.Second))
+		fmt.Printf("client/erigon: timing commitment build %s\n", time.Since(buildStart).Round(time.Second))
 	}
 	// Close the 16 commit-input sub-stores NOW (not at function scope):
 	// their caches/memtables/spill dirs are dead weight during the
