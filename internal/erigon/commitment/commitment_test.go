@@ -76,14 +76,18 @@ func TestBuildMatchesErigonAndMPT(t *testing.T) {
 			shared = append(shared, a)
 		}
 	}
-	for name, alloc := range map[string][]testAccount{
-		"empty":           nil,
-		"one account":     {{addr: common.HexToAddress("0xbeef"), balance: 7}},
-		"one slot":        {{addr: common.HexToAddress("0xc0ffee"), nonce: 1, code: []byte{0x00}, storage: slots(1)}},
-		"root extension":  shared,
-		"random accounts": randomAlloc(3000),
+	for _, tc := range []struct {
+		name  string
+		alloc []testAccount
+	}{
+		{"empty", nil},
+		{"one account", []testAccount{{addr: common.HexToAddress("0xbeef"), balance: 7}}},
+		{"one slot", []testAccount{{addr: common.HexToAddress("0xc0ffee"), nonce: 1, code: []byte{0x00}, storage: slots(1)}}},
+		{"root extension", shared},
+		{"random accounts", randomAlloc(3000)},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
+			alloc := tc.alloc
 			got, gotRoot := buildRecords(t, alloc)
 			want, wantRoot := erigonRecords(t, alloc)
 			if gotRoot != wantRoot {
