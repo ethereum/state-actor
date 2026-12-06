@@ -46,6 +46,13 @@ type Result struct {
 	sinks [NumInputParts]*streamsort.Store
 }
 
+// partResult is what buildPart returns for one part.
+type partResult struct {
+	top     *trieBuilder
+	records uint64
+	err     error
+}
+
 // Build folds the input stores into Erigon's commitment v3 trie. parts[i] holds, keyed by
 // AccountKey and StorageKey, the accounts domain value of every account in part i and the
 // storage domain value of every non-zero slot. stateTxNum is the transaction number the state
@@ -63,17 +70,22 @@ func Build(parts [NumInputParts]*streamsort.Store, tmpDir string, stateTxNum uin
 			return nil, err
 		}
 	}
-	tops := make([]*trieBuilder, NumInputParts)
-	counts := make([]uint64, NumInputParts)
-	errs := make([]error, NumInputParts)
+	var results [NumInputParts]partResult
 	var wg sync.WaitGroup
-	for i := range parts {
+	for i, in := range parts {
 		wg.Go(func() {
-			tops[i], counts[i], errs[i] = buildPart(parts[i], r.sinks[i])
+			top, records, err := buildPart(in, r.sinks[i])
+			if err != nil {
+				err = fmt.Errorf("commitment: part %x: %w", i, err)
+			}
+			results[i] = partResult{top, records, err}
 		})
 	}
 	wg.Wait()
-	if err := errors.Join(errs...); err != nil {
+	for _, res := range results {
+		err = errors.Join(err, res.err)
+	}
+	if err != nil {
 		return nil, err
 	}
 
@@ -83,10 +95,10 @@ func Build(parts [NumInputParts]*streamsort.Store, tmpDir string, stateTxNum uin
 		r.root = [2][]byte{bytes.Clone(key), bytes.Clone(record)}
 		return nil
 	})
-	for i, b := range tops {
-		r.Count += counts[i]
-		if b.has {
-			if err := top.add(b.cur); err != nil {
+	for _, res := range results {
+		r.Count += res.records
+		if res.top.has {
+			if err := top.add(res.top.cur); err != nil {
 				return nil, err
 			}
 		}
@@ -149,19 +161,19 @@ func buildPart(in, sink *streamsort.Store) (*trieBuilder, uint64, error) {
 			}
 			a, err := account.DeserialiseV3(v)
 			if err != nil {
-				return nil, 0, fmt.Errorf("commitment: account %x: %w", k, err)
+				return nil, 0, fmt.Errorf("account %x: %w", k, err)
 			}
 			key, has = [32]byte(k), true
 			u = commitment.Update{Nonce: a.Nonce, Balance: a.Balance, CodeHash: a.CodeHash}
 		case 64:
 			if !has || !bytes.Equal(k[:32], key[:]) {
-				return nil, 0, fmt.Errorf("commitment: storage row %x without its account row", k)
+				return nil, 0, fmt.Errorf("storage row %x without its account row", k)
 			}
 			if err := storage.addLeaf([32]byte(k[32:]), v); err != nil {
 				return nil, 0, err
 			}
 		default:
-			return nil, 0, fmt.Errorf("commitment: input key %x of %d bytes", k, len(k))
+			return nil, 0, fmt.Errorf("input key %x of %d bytes", k, len(k))
 		}
 	}
 	if err := cur.Err(); err != nil {
