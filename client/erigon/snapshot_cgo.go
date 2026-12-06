@@ -274,20 +274,7 @@ func writeSnapshots(
 
 	// 16 sub-stores keyed by trie path, one per first nibble, each read once
 	// in order by its own build worker.
-	commitInOpts := streamsort.Options{MemTableBytes: 64 << 20}
-	commitmentInputStores := make([]*streamsort.Store, internalcommitment.NumInputParts)
-	for i := range commitmentInputStores {
-		s, serr := streamsort.NewWithOptions(cfg.DBPath, commitInOpts)
-		if serr != nil {
-			for _, s2 := range commitmentInputStores {
-				if s2 != nil {
-					s2.Close()
-				}
-			}
-			return common.Hash{}, fmt.Errorf("writeSnapshots: open commitmentInput sub-store %d: %w", i, serr)
-		}
-		commitmentInputStores[i] = s
-	}
+	var commitmentInputStores [internalcommitment.NumInputParts]*streamsort.Store
 	defer func() {
 		for _, s := range commitmentInputStores {
 			if s != nil {
@@ -295,6 +282,11 @@ func writeSnapshots(
 			}
 		}
 	}()
+	for i := range commitmentInputStores {
+		if commitmentInputStores[i], err = streamsort.NewWithOptions(cfg.DBPath, streamsort.Options{MemTableBytes: 64 << 20}); err != nil {
+			return common.Hash{}, fmt.Errorf("writeSnapshots: open commitmentInput sub-store %d: %w", i, err)
+		}
+	}
 
 	// counts: atomic per-domain increments by workers.
 	var counts domainCounts
@@ -338,7 +330,7 @@ func writeSnapshots(
 	go runDomainWriter(pipelineCtx, &writerWg, writerErrCh, cancelPipeline, chans.accounts, accountsStore, "accounts")
 	go runDomainWriter(pipelineCtx, &writerWg, writerErrCh, cancelPipeline, chans.storage, storageStore, "storage")
 	go runDomainWriter(pipelineCtx, &writerWg, writerErrCh, cancelPipeline, chans.code, codeStore, "code")
-	go runCommitInWriter(pipelineCtx, &writerWg, writerErrCh, cancelPipeline, chans.commitIn, commitmentInputStores)
+	go runCommitInWriter(pipelineCtx, &writerWg, writerErrCh, cancelPipeline, chans.commitIn, commitmentInputStores[:])
 
 	// sendEntity exits early if the pipeline already cancelled (a worker
 	// or writer failed mid-stream).

@@ -43,18 +43,15 @@ type Result struct {
 
 	top   [][2][]byte
 	state []byte
-	sinks []*streamsort.Store
+	sinks [NumInputParts]*streamsort.Store
 }
 
 // Build folds the input stores into Erigon's commitment v3 trie. parts[i] holds, keyed by
 // AccountKey and StorageKey, the accounts domain value of every account in part i and the
 // storage domain value of every non-zero slot. stateTxNum is the transaction number the state
 // row records for block 0. Records spill to sorted stores under tmpDir.
-func Build(parts []*streamsort.Store, tmpDir string, stateTxNum uint64) (_ *Result, err error) {
-	if len(parts) != NumInputParts {
-		return nil, fmt.Errorf("commitment: %d input stores, want %d", len(parts), NumInputParts)
-	}
-	r := &Result{sinks: make([]*streamsort.Store, NumInputParts)}
+func Build(parts [NumInputParts]*streamsort.Store, tmpDir string, stateTxNum uint64) (_ *Result, err error) {
+	r := &Result{}
 	defer func() {
 		if err != nil {
 			r.Close()

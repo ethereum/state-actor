@@ -105,7 +105,7 @@ func TestBuildMatchesErigonAndMPT(t *testing.T) {
 }
 
 func buildRecords(t *testing.T, alloc []testAccount) (map[string][]byte, common.Hash) {
-	parts := make([]*streamsort.Store, NumInputParts)
+	var parts [NumInputParts]*streamsort.Store
 	for i := range parts {
 		s, err := streamsort.New(t.TempDir())
 		if err != nil {
