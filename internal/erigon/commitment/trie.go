@@ -9,11 +9,7 @@ import (
 	v3 "github.com/erigontech/erigon/execution/commitment/v3"
 )
 
-const (
-	leafDepth = 64
-	// maxLeaf bounds a leaf's suffix and value in a record (Erigon stores the value length in one byte).
-	maxLeaf = 32 + 255
-)
+const leafDepth = 64
 
 // subtree is a finished child waiting for its parent: a leaf, or a branch at key[:depth].
 type subtree struct {
@@ -23,8 +19,7 @@ type subtree struct {
 	hash  [32]byte // branch hash
 }
 
-// frame is an open branch at key[:depth]. Its leaves point into arena, which never grows past
-// its capacity, so the slices handed to the node stay valid until the frame closes.
+// frame is an open branch at key[:depth]. Its leaves point into arena until the frame closes.
 type frame struct {
 	depth int
 	path  [leafDepth]byte
@@ -45,7 +40,7 @@ type trieBuilder struct {
 	cur   subtree
 	has   bool
 
-	value [maxLeaf]byte
+	value []byte
 	key   []byte
 	rec   []byte
 	ext   [leafDepth]byte
@@ -66,9 +61,9 @@ func (b *trieBuilder) add(t subtree) error {
 			return err
 		}
 	}
-	b.cur = t
-	b.cur.value = append(b.value[:0], t.value...)
-	b.has = true
+	b.value = append(b.value[:0], t.value...)
+	t.value = b.value
+	b.cur, b.has = t, true
 	return nil
 }
 
@@ -134,7 +129,7 @@ func (b *trieBuilder) open(depth int) *frame {
 	if n := len(b.free); n > 0 {
 		f, b.free = b.free[n-1], b.free[:n-1]
 	} else {
-		f = &frame{arena: make([]byte, 0, 16*maxLeaf)}
+		f = &frame{}
 	}
 	f.depth, f.arena = depth, f.arena[:0]
 	unpack(b.cur.key, 0, depth, f.path[:])
