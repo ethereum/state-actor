@@ -3,6 +3,7 @@
 package erigon
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -52,35 +53,15 @@ var fullRange = snap.StepRange{From: 0, To: 1}
 // many-core hosts (the RNG draw stays single-threaded on the main goroutine
 // for cross-client invariance; only the CPU-bound encode is parallelised,
 // so a larger pool is safe for the root).
-var erigonWorkers = func() int {
-	if v := os.Getenv("STATE_ACTOR_ERIGON_WORKERS"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n >= 1 {
-			return n
-		}
-	}
-	n := runtime.NumCPU()
-	if n > 8 {
-		n = 8
-	}
-	if n < 1 {
-		n = 1
-	}
-	return n
-}()
+var erigonWorkers = envWorkers("STATE_ACTOR_ERIGON_WORKERS")
 
-// fileWorkers sizes each domain's compressor: min(NumCPU, 8) unless
-// STATE_ACTOR_ERIGON_FILE_WORKERS overrides (1 = sequential).
-func fileWorkers() int {
-	if v := os.Getenv("STATE_ACTOR_ERIGON_FILE_WORKERS"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n >= 1 {
-			return n
-		}
+// envWorkers returns the worker count set in the environment variable name, or min(NumCPU, 8).
+// STATE_ACTOR_ERIGON_FILE_WORKERS sizes each domain's compressor this way (1 = sequential).
+func envWorkers(name string) int {
+	if n, err := strconv.Atoi(os.Getenv(name)); err == nil && n >= 1 {
+		return n
 	}
-	n := runtime.NumCPU()
-	if n > 8 {
-		n = 8
-	}
-	return n
+	return min(runtime.NumCPU(), 8)
 }
 
 // defaultMemoryLimit caps the Go heap at 8 GiB when GOMEMLIMIT is unset —
@@ -502,7 +483,7 @@ func writeSnapshots(
 					return false
 				}
 				slotW.Slot()
-				// trimLeadingZeros may filter zero values; conservatively
+				// Zero values are skipped; conservatively
 				// count by the unfiltered slot. Storage byte tally for
 				// stats includes raw 32-byte value capacity (matching
 				// geth's accounting in state_writer.go runPhase0).
@@ -579,7 +560,7 @@ func writeSnapshots(
 		StepsInFrozenFile: internalerigon.StepsInFrozenFile,
 		// Every file in Erigon's own format, at the pinned Erigon's versions; see erigonfiles.
 		// The worker count doesn't change the files, only how fast the domains compress.
-		Files: erigonfiles.Files{Workers: fileWorkers()},
+		Files: erigonfiles.Files{Workers: envWorkers("STATE_ACTOR_ERIGON_FILE_WORKERS")},
 	}
 	w, err := snap.NewWriter(cfg.DBPath, settings)
 	if err != nil {
@@ -761,8 +742,7 @@ func encodeEntity(
 ) error {
 	// Snapshot keys are plain addr (20 bytes) — no rangeIdx prefix in
 	// the single-tier [0,1) layout.
-	addrKey := make([]byte, 20)
-	copy(addrKey, ew.addr[:])
+	addrKey := bytes.Clone(ew.addr[:])
 
 	// Accounts snapshot value: SerialiseV3.
 	acct := account.Account{
@@ -818,7 +798,7 @@ func encodeStorageSlot(
 	out *domainSenders,
 	counts *domainCounts,
 ) error {
-	trimmed := trimLeadingZeros(slotValue[:])
+	trimmed := bytes.TrimLeft(slotValue[:], "\x00")
 	if len(trimmed) == 0 {
 		return nil
 	}
@@ -899,15 +879,4 @@ func domainWriter(
 			}
 		}
 	}
-}
-
-// trimLeadingZeros returns the suffix of b after the longest run of
-// leading zero bytes. Returns an empty slice for an all-zero input
-// (matches Erigon's storage-domain "absent = zero" semantics).
-func trimLeadingZeros(b []byte) []byte {
-	i := 0
-	for i < len(b) && b[i] == 0 {
-		i++
-	}
-	return b[i:]
 }
