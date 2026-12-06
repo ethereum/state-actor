@@ -505,7 +505,7 @@ func writeSnapshots(
 			}
 			key := internalcommitment.AccountKey(pe.Address)
 			pe.Storage(func(slot, value common.Hash) bool {
-				if err := encodeStorageSlot(pipelineCtx, pe.Address, &key, slot, value, drainSenders, &counts); err != nil {
+				if err := encodeStorageSlot(pipelineCtx, pe.Address, key, slot, value, drainSenders, &counts); err != nil {
 					pipelineErr = err
 					return false
 				}
@@ -743,7 +743,7 @@ func autofillEncodeWorker(
 				key := internalcommitment.AccountKey(ew.addr)
 				for j := ew.lo; j < ew.hi; j++ {
 					slot, value := ew.giant.Slot(j)
-					if err := encodeStorageSlot(ctx, ew.addr, &key, slot, value, senders, counts); err != nil {
+					if err := encodeStorageSlot(ctx, ew.addr, key, slot, value, senders, counts); err != nil {
 						return err
 					}
 				}
@@ -807,7 +807,7 @@ func encodeEntity(
 	// nibble; the keccaks stay on this parallel encode worker.
 	key := internalcommitment.AccountKey(ew.addr)
 	for slot, value := range ew.entry.Storage {
-		if err := encodeStorageSlot(ctx, ew.addr, &key, slot, value, out, counts); err != nil {
+		if err := encodeStorageSlot(ctx, ew.addr, key, slot, value, out, counts); err != nil {
 			return err
 		}
 	}
@@ -820,7 +820,7 @@ func encodeEntity(
 func encodeStorageSlot(
 	ctx context.Context,
 	addr common.Address,
-	accountKey *[32]byte,
+	accountKey [32]byte,
 	slotKey common.Hash,
 	slotValue common.Hash,
 	out *domainSenders,

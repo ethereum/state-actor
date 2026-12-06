@@ -26,12 +26,9 @@ const NumInputParts = 16
 func AccountKey(addr gethcommon.Address) [32]byte { return crypto.Keccak256Hash(addr[:]) }
 
 // StorageKey is the input key of a storage slot: its account's key, then keccak(slot).
-func StorageKey(accountKey *[32]byte, slot gethcommon.Hash) []byte {
-	key := make([]byte, 64)
-	copy(key, accountKey[:])
+func StorageKey(accountKey [32]byte, slot gethcommon.Hash) []byte {
 	h := crypto.Keccak256Hash(slot[:])
-	copy(key[32:], h[:])
-	return key
+	return append(append(make([]byte, 0, 64), accountKey[:]...), h[:]...)
 }
 
 // Part returns the input store of an account or storage key.
@@ -92,7 +89,7 @@ func Build(parts []*streamsort.Store, tmpDir string, stateTxNum uint64) (_ *Resu
 	for i, b := range tops {
 		r.Count += counts[i]
 		if b.has {
-			if err := top.add(&b.cur); err != nil {
+			if err := top.add(b.cur); err != nil {
 				return nil, err
 			}
 		}
@@ -134,7 +131,7 @@ func buildPart(in, sink *streamsort.Store) (*trieBuilder, uint64, error) {
 				return err
 			}
 			leaf = v3.EncodeAccountLeaf(&u, root[:], leaf[:0])
-			return accounts.addLeaf(&key, leaf)
+			return accounts.addLeaf(key, leaf)
 		}
 	)
 	storage.owner = key[:]
@@ -154,14 +151,13 @@ func buildPart(in, sink *streamsort.Store) (*trieBuilder, uint64, error) {
 			if err != nil {
 				return nil, 0, fmt.Errorf("commitment: account %x: %w", k, err)
 			}
-			copy(key[:], k)
-			has = true
+			key, has = [32]byte(k), true
 			u = commitment.Update{Nonce: a.Nonce, Balance: a.Balance, CodeHash: a.CodeHash}
 		case 64:
 			if !has || !bytes.Equal(k[:32], key[:]) {
 				return nil, 0, fmt.Errorf("commitment: storage row %x without its account row", k)
 			}
-			if err := storage.addLeaf((*[32]byte)(k[32:]), v); err != nil {
+			if err := storage.addLeaf([32]byte(k[32:]), v); err != nil {
 				return nil, 0, err
 			}
 		default:

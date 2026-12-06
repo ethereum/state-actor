@@ -123,7 +123,7 @@ func buildRecords(t *testing.T, alloc []testAccount) (map[string][]byte, common.
 		}
 		put(t, parts[Part(key[:])], key[:], account.SerialiseV3(acct))
 		for slot, v := range a.storage {
-			put(t, parts[Part(key[:])], StorageKey(&key, slot), bytes.TrimLeft(v[:], "\x00"))
+			put(t, parts[Part(key[:])], StorageKey(key, slot), bytes.TrimLeft(v[:], "\x00"))
 		}
 	}
 	res, err := Build(parts, t.TempDir(), 7)
