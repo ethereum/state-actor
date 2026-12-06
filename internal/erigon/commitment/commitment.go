@@ -41,7 +41,7 @@ type Result struct {
 	// Count is how many entries Iterate yields: every record and the state row.
 	Count uint64
 
-	top   [][2][]byte
+	root  [2][]byte // key and record of the root node; nil for an empty trie
 	state []byte
 	sinks [NumInputParts]*streamsort.Store
 }
@@ -77,10 +77,10 @@ func Build(parts [NumInputParts]*streamsort.Store, tmpDir string, stateTxNum uin
 		return nil, err
 	}
 
-	// The parts differ in their first nibble, so the top of the trie only ever needs the root
-	// record, whose key sorts before every other record.
+	// The parts differ in their first nibble, so the top of the trie is only the root record,
+	// whose key sorts before every other record.
 	top := newTrieBuilder(v3.PlaneAccount, func(key, record []byte) error {
-		r.top = append(r.top, [2][]byte{bytes.Clone(key), bytes.Clone(record)})
+		r.root = [2][]byte{bytes.Clone(key), bytes.Clone(record)}
 		return nil
 	})
 	for i, b := range tops {
@@ -99,7 +99,10 @@ func Build(parts [NumInputParts]*streamsort.Store, tmpDir string, stateTxNum uin
 	if r.state, err = commitment.EncodeCommitmentV3State(root[:], 0, stateTxNum); err != nil {
 		return nil, err
 	}
-	r.Count += uint64(len(r.top)) + 1
+	if r.root[0] != nil {
+		r.Count++
+	}
+	r.Count++
 	return r, nil
 }
 
@@ -176,10 +179,8 @@ func buildPart(in, sink *streamsort.Store) (*trieBuilder, uint64, error) {
 // Iterate yields every record and then the state row, in ascending key order. The slices are
 // valid only until yield returns.
 func (r *Result) Iterate(yield func(key, value []byte) bool) error {
-	for _, kv := range r.top {
-		if !yield(kv[0], kv[1]) {
-			return nil
-		}
+	if r.root[0] != nil && !yield(r.root[0], r.root[1]) {
+		return nil
 	}
 	h := make(cursorHeap, 0, len(r.sinks))
 	defer func() {
