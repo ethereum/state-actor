@@ -172,8 +172,8 @@ jobs:
             cache-scope: erigon-builder
             env-prefix: ERIGON
             test-tags: 'cgo_erigon cgo_erigon_commitment gofuzz oracle'
-            test-pkg: ./client/erigon/ ./internal/erigon/erigonfiles/
-            test-run-filter: 'TestErigonGoldenStateRoot|TestE2ESuite|TestPatchGenesisHeaderStateRoot|TestFilesErigonReadsBack'
+            test-pkg: ./client/erigon/ ./internal/erigon/erigonfiles/ ./internal/erigon/commitment/
+            test-run-filter: 'TestErigonGoldenStateRoot|TestE2ESuite|TestPatchGenesisHeaderStateRoot|TestFilesErigonReadsBack|TestBuildMatchesErigonAndMPT'
           - client: nimbus
             dockerfile: Dockerfile.nimbus
             image-tag: state-actor-nimbus-builder:latest

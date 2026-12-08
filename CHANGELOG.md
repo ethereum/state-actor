@@ -80,6 +80,21 @@
   `e2e_testing.GoldenGiantRoot`.
 
 ### Changed
+- **erigon: Erigon pin `546790a6a7` → main `46f7185138`, commitment in
+  the v3 format.** Erigon main defaults to commitment v3 (one record per
+  trie node, keyed by its path, leaf values inline, and a 49-byte state
+  row under `0x42`) and refuses a datadir that holds the legacy branch
+  rows. `internal/erigon/commitment` now builds the v3 records in one pass
+  over the keccak-sorted state, with Erigon's own record encoder
+  (`v3.NodeBuilder`); the vendored HexPatriciaHashed
+  (`internal/erigon/hph`) and the `STATE_ACTOR_COMMITMENT_DIRECT` /
+  `STATE_ACTOR_COMMITMENT_CACHE_GB` settings are gone. Code and storage
+  files move to `v2.1`, commitment to `v3.0` `.kv` + `.bt` + `.kvei` (no
+  `.kvi`), so generated datadirs open only on Erigon builds with
+  commitment v3. State roots are unchanged. A 200 GB store (seed 42, the
+  CI spec) generates in 1h30m against 1h49m, peaks at 449 GB of disk
+  against 537 GB and 8.0 GB of anonymous memory against 8.1 GB, and is
+  236 GB against 266 GB.
 - **geth: L6 now has a bloom filter, as geth v1.17.6 does.** geth leaves
   its L6 options empty, and pebble v2 makes an empty level inherit the L5
   bloom filter. `gethLevelOptions` now sets the 10-bit filter on all seven

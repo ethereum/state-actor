@@ -3,7 +3,9 @@
 package erigon
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	mrand "math/rand"
 	"os"
@@ -33,7 +35,7 @@ import (
 // files if a commitment file with the EXACT same range exists.
 //
 // Continuability is the "fat genesis" construction (genesis_patch.go
-// steps 5/9/10 + the KeyCommitmentState anchor below):
+// steps 5/9/10 + the commitment state row below):
 // MaxTxNum[0]=StepSize-1 makes genesis occupy the whole frozen step 0,
 // so block 1 resumes at step 1 and its MDBX commitment WINS the
 // getLatestFromDb EndTxNum gate instead of being shadowed by the frozen
@@ -51,35 +53,15 @@ var fullRange = snap.StepRange{From: 0, To: 1}
 // many-core hosts (the RNG draw stays single-threaded on the main goroutine
 // for cross-client invariance; only the CPU-bound encode is parallelised,
 // so a larger pool is safe for the root).
-var erigonWorkers = func() int {
-	if v := os.Getenv("STATE_ACTOR_ERIGON_WORKERS"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n >= 1 {
-			return n
-		}
-	}
-	n := runtime.NumCPU()
-	if n > 8 {
-		n = 8
-	}
-	if n < 1 {
-		n = 1
-	}
-	return n
-}()
+var erigonWorkers = envWorkers("STATE_ACTOR_ERIGON_WORKERS")
 
-// fileWorkers sizes each domain's compressor and .kvi build: min(NumCPU, 8)
-// unless STATE_ACTOR_ERIGON_FILE_WORKERS overrides (1 = sequential).
-func fileWorkers() int {
-	if v := os.Getenv("STATE_ACTOR_ERIGON_FILE_WORKERS"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n >= 1 {
-			return n
-		}
+// envWorkers returns the worker count set in the environment variable name, or min(NumCPU, 8).
+// STATE_ACTOR_ERIGON_FILE_WORKERS sizes each domain's compressor this way (1 = sequential).
+func envWorkers(name string) int {
+	if n, err := strconv.Atoi(os.Getenv(name)); err == nil && n >= 1 {
+		return n
 	}
-	n := runtime.NumCPU()
-	if n > 8 {
-		n = 8
-	}
-	return n
+	return min(runtime.NumCPU(), 8)
 }
 
 // defaultMemoryLimit caps the Go heap at 8 GiB when GOMEMLIMIT is unset —
@@ -96,19 +78,6 @@ func setDefaultMemoryLimit() {
 			debug.SetMemoryLimit(8 << 30)
 		}
 	})
-}
-
-// envCacheBytes returns the byte size from a "<N> GiB" env var, or
-// defaultGB GiB if unset/invalid. Used to scale Pebble block caches to the
-// host's RAM for the read-heavy commitment phase.
-func envCacheBytes(envVar string, defaultGB int) int64 {
-	gb := defaultGB
-	if v := os.Getenv(envVar); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			gb = n
-		}
-	}
-	return int64(gb) << 30
 }
 
 // entityWork is one alloc entry queued for an encode-worker. The main
@@ -131,8 +100,8 @@ type domainWrite struct {
 	key   []byte
 	value []byte
 	// part is the commit-input sub-store index (0..15) for commitIn writes,
-	// precomputed on the parallel encode worker (InputPart of the account
-	// address). Unused for the accounts/storage/code channels.
+	// precomputed on the parallel encode worker (commitment.Part of the
+	// account key). Unused for the accounts/storage/code channels.
 	part uint8
 }
 
@@ -244,21 +213,16 @@ type domainCounts struct {
 //     writer goroutines (one per streamsort).
 //  3. Main goroutine drains foundational.Spec + runs the AutoFill
 //     RNG loop, sending entityWork records to entityCh. Workers
-//     consume, encode SerialiseV3 + commitment-update, emit
+//     consume, encode SerialiseV3 + the commit-input rows, emit
 //     (key, value) tuples to per-domain channels. Writer goroutines
 //     drain channels into streamsort.Put. CPU encode and disk I/O
 //     overlap; RNG order stays on main thread for cross-client
 //     invariance.
-//  4. Fold the commitment: the default Direct-Drive Fold streams the
-//     hashed-keyed sub-stores straight into the vendored engine (the
-//     Updates/etl engine path remains behind STATE_ACTOR_COMMITMENT_DIRECT=0).
-//     Branch rows are retained on the Result for direct streaming.
-//     5b. Snapshot writes FAN OUT into goroutines (semaphore-bounded at
-//     NumCPU): accounts/storage/code start BEFORE the fold (overlap);
-//     commitment queues after it, streaming Result.BranchIterate straight
-//     into WriteCommitment (no intermediate branchesStore re-sort).
+//  4. Build the commitment v3 trie from the 16 commit-input sub-stores,
+//     while accounts/storage/code compress beside it; then write the
+//     commitment domain from the built records.
 //
-// Returns the HPH root; runImpl patches it into block-0 header.stateRoot.
+// Returns the state root; runImpl patches it into block-0 header.stateRoot.
 func writeSnapshots(
 	ctx context.Context,
 	cfg generator.Config,
@@ -289,36 +253,9 @@ func writeSnapshots(
 	}
 	defer codeStore.Close()
 
-	// 16 nibble-partitioned commit-input sub-stores; each of the 16 fold
-	// workers reads exactly ONE (disjoint block caches, no cross-worker
-	// contention). Cache sizing by read pattern: hashed keying (the default
-	// — DDF cursors, or the engine/hashed reused SeekGE Getter) reads each
-	// store ONCE in ascending order, so the cache is readahead-only and
-	// 8 MiB/store suffices; only the chunked PLAIN path does ~billions of
-	// random Gets and needs the big cache (4 GiB default). An explicit
-	// STATE_ACTOR_COMMITMENT_CACHE_GB always wins (opt-in for more RAM —
-	// the arenas/caches are off-heap C malloc, committed RSS by default).
-	partCache := int64(8 << 20)
-	if os.Getenv("STATE_ACTOR_COMMITMENT_CACHE_GB") != "" {
-		partCache = envCacheBytes("STATE_ACTOR_COMMITMENT_CACHE_GB", 4) / int64(internalcommitment.NumInputParts)
-		if partCache < 8<<20 {
-			partCache = 8 << 20
-		}
-	}
-	commitInOpts := streamsort.Options{BlockCacheBytes: partCache, MemTableBytes: 64 << 20}
-	commitmentInputStores := make([]*streamsort.Store, internalcommitment.NumInputParts)
-	for i := range commitmentInputStores {
-		s, serr := streamsort.NewWithOptions(cfg.DBPath, commitInOpts)
-		if serr != nil {
-			for _, s2 := range commitmentInputStores {
-				if s2 != nil {
-					s2.Close()
-				}
-			}
-			return common.Hash{}, fmt.Errorf("writeSnapshots: open commitmentInput sub-store %d: %w", i, serr)
-		}
-		commitmentInputStores[i] = s
-	}
+	// 16 sub-stores keyed by trie path, one per first nibble, each read once
+	// in order by its own build worker.
+	var commitmentInputStores [internalcommitment.NumInputParts]*streamsort.Store
 	defer func() {
 		for _, s := range commitmentInputStores {
 			if s != nil {
@@ -326,6 +263,11 @@ func writeSnapshots(
 			}
 		}
 	}()
+	for i := range commitmentInputStores {
+		if commitmentInputStores[i], err = streamsort.NewWithOptions(cfg.DBPath, streamsort.Options{MemTableBytes: 64 << 20}); err != nil {
+			return common.Hash{}, fmt.Errorf("writeSnapshots: open commitmentInput sub-store %d: %w", i, err)
+		}
+	}
 
 	// counts: atomic per-domain increments by workers.
 	var counts domainCounts
@@ -369,7 +311,7 @@ func writeSnapshots(
 	go runDomainWriter(pipelineCtx, &writerWg, writerErrCh, cancelPipeline, chans.accounts, accountsStore, "accounts")
 	go runDomainWriter(pipelineCtx, &writerWg, writerErrCh, cancelPipeline, chans.storage, storageStore, "storage")
 	go runDomainWriter(pipelineCtx, &writerWg, writerErrCh, cancelPipeline, chans.code, codeStore, "code")
-	go runCommitInWriter(pipelineCtx, &writerWg, writerErrCh, cancelPipeline, chans.commitIn, commitmentInputStores)
+	go runCommitInWriter(pipelineCtx, &writerWg, writerErrCh, cancelPipeline, chans.commitIn, commitmentInputStores[:])
 
 	// sendEntity exits early if the pipeline already cancelled (a worker
 	// or writer failed mid-stream).
@@ -534,14 +476,14 @@ func writeSnapshots(
 			if pe.Storage == nil {
 				continue
 			}
-			part := uint8(internalcommitment.InputPart(pe.Address[:]))
+			key := internalcommitment.AccountKey(pe.Address)
 			pe.Storage(func(slot, value common.Hash) bool {
-				if err := encodeStorageSlot(pipelineCtx, pe.Address, slot, value, part, drainSenders, &counts); err != nil {
+				if err := encodeStorageSlot(pipelineCtx, pe.Address, key, slot, value, drainSenders, &counts); err != nil {
 					pipelineErr = err
 					return false
 				}
 				slotW.Slot()
-				// trimLeadingZeros may filter zero values; conservatively
+				// Zero values are skipped; conservatively
 				// count by the unfiltered slot. Storage byte tally for
 				// stats includes raw 32-byte value capacity (matching
 				// geth's accounting in state_writer.go runPhase0).
@@ -587,15 +529,10 @@ func writeSnapshots(
 		return common.Hash{}, fmt.Errorf("writeSnapshots: pipeline: %w", pipelineErr)
 	}
 
-	// Finalize the 4 streamsorts. After this they enter their FINALIZED
-	// state and Get/Iterate become safe for concurrent callers — Phase 2
-	// (ConcurrentPatriciaHashed, 16 workers) does concurrent
-	// commitmentInputStore.Get; Phase 5b (12-way WriteDomain fan-out)
-	// does concurrent accountsStore/storageStore/codeStore.Iterate.
-	// Without Finalize, the post-Phase-1 batch flush would race against
-	// the next call's batch.Commit and trigger pebble: batch already
-	// committing. Finalize moves the flush to a one-shot mutex-serialized
-	// transition so the read path is lock-free.
+	// Finalize the streamsorts before any reader starts: the three
+	// WriteDomain goroutines and the 16 commitment build workers then read
+	// them concurrently. Finalize flushes the last batch once, under a
+	// mutex, so the read path is lock-free.
 	for _, fz := range []struct {
 		name  string
 		store *streamsort.Store
@@ -614,27 +551,16 @@ func writeSnapshots(
 		}
 	}
 
-	// -- Step 4: the commitment fold over the commit-input sub-stores.
-	// Branch rows are RETAINED on the returned Result (DDF: per-worker
-	// write-once sinks; engine fallback: the live branch store) and
-	// WriteCommitment streams Result.BranchIterate directly — the old
-	// intermediate branchesStore re-sort no longer exists.
-
-	// Overlap the Phase-5b accounts/storage/code snapshot-write with the
-	// commitment fold below. These three domains depend only on the finalized
-	// accountsStore/storageStore/codeStore + counts — NOT on the fold's result —
-	// so start them NOW and let their compression run beside the 16-way
-	// fold. Only WriteCommitment needs the fold's branches + keyStateValue;
-	// it runs after the fold and after these three (see Step 5b). The
-	// Writer is immutable and every domain writes its own files, so these
-	// goroutines are race-free.
+	// -- Step 4: build the commitment trie while accounts/storage/code, which
+	// don't depend on it, compress beside the build. The commitment domain is
+	// written after both (Step 5b).
 	settings := snap.Settings{
 		Seed:              cfg.Seed,
 		StepSize:          internalerigon.StepSize,
 		StepsInFrozenFile: internalerigon.StepsInFrozenFile,
 		// Every file in Erigon's own format, at the pinned Erigon's versions; see erigonfiles.
 		// The worker count doesn't change the files, only how fast the domains compress.
-		Files: erigonfiles.Files{Workers: fileWorkers()},
+		Files: erigonfiles.Files{Workers: envWorkers("STATE_ACTOR_ERIGON_FILE_WORKERS")},
 	}
 	w, err := snap.NewWriter(cfg.DBPath, settings)
 	if err != nil {
@@ -680,43 +606,27 @@ func writeSnapshots(
 		}(ds)
 	}
 
-	// cfg.DBPath (real bind-mounted disk) hosts the branch sinks/store and,
-	// on the engine fallback, the etl spill; "" would put tens of GB of
-	// scratch on tmpfs (RAM) on the bench host.
-	keying := internalcommitment.KeyingHashed
-	foldStart := time.Now()
-	result, err := internalcommitment.ComputeGenesisRoot(commitmentInputStores, cfg.DBPath, keying)
+	// cfg.DBPath (real bind-mounted disk) hosts the record sinks; "" would
+	// put tens of GB of scratch on tmpfs (RAM) on the bench host. The state
+	// row anchors genesis at txNum StepSize-1 (the fat genesis), so block 1
+	// resumes at step 1, above the frozen [0,1) range (see fullRange).
+	buildStart := time.Now()
+	result, err := internalcommitment.Build(commitmentInputStores, cfg.DBPath, internalerigon.StepSize-1)
 	if err != nil {
-		return common.Hash{}, fmt.Errorf("writeSnapshots: ComputeGenesisRoot: %w", err)
+		return common.Hash{}, fmt.Errorf("writeSnapshots: build commitment: %w", err)
 	}
+	defer result.Close()
 	if cfg.Verbose {
-		fmt.Printf("client/erigon: timing fold %s\n", time.Since(foldStart).Round(time.Second))
+		fmt.Printf("client/erigon: timing commitment build %s\n", time.Since(buildStart).Round(time.Second))
 	}
-	// The retained branch source outlives the fold. The defer is safe on
-	// every path because its only reader, WriteCommitment below, runs on
-	// this goroutine.
-	defer result.CloseBranches()
 	// Close the 16 commit-input sub-stores NOW (not at function scope):
 	// their caches/memtables/spill dirs are dead weight during the
 	// mmap-heavy Phase 5b — holding them once pushed a 100 GB run to the
 	// OOM edge. Close is idempotent, so the deferred Close is a no-op.
-	closeStart := time.Now()
 	for i, s := range commitmentInputStores {
 		if err := s.Close(); err != nil {
 			return common.Hash{}, fmt.Errorf("writeSnapshots: close commitmentInput sub-store %d: %w", i, err)
 		}
-	}
-	if cfg.Verbose {
-		fmt.Printf("client/erigon: timing commitIn close %s\n", time.Since(closeStart).Round(time.Second))
-	}
-	nBranches := result.BranchCount
-	// KeyCommitmentState anchor: (txNum=StepSize-1, blockNum=0) — the fat
-	// genesis. SeekCommitment reads this and resumes block 1 at step 1,
-	// above the frozen [0,1) range (see fullRange). Changing these two
-	// numbers WILL re-break the block-2 stall.
-	keyStateValue, err := internalcommitment.EncodeKeyCommitmentStateValue(internalerigon.StepSize-1, 0, result.HPHState)
-	if err != nil {
-		return common.Hash{}, fmt.Errorf("writeSnapshots: encode KeyCommitmentState: %w", err)
 	}
 
 	// -- Step 5b: write the commitment domain once accounts/storage/code are
@@ -724,12 +634,6 @@ func writeSnapshots(
 	// copies of a domain while it compresses (raw .idt, intermediate, final);
 	// overlapping it with the others stacked their copies on top of those
 	// (50 GB store: peak disk 152 GB overlapped, 130 GB after, 4.5 min more).
-	// The branch rows stream STRAIGHT from the walk's live branch store
-	// (Result.BranchIterate is already ascending; WriteCommitment splices the
-	// KeyCommitmentState row at its sort position) — no intermediate re-sort
-	// store. frozenSteps(commitment)=0 so the daemon's mem-tier
-	// KeyCommitmentState writes pass CheckDataAvailable trivially (see the
-	// fullRange doc above).
 	emitWg.Wait()
 	select {
 	case err := <-emitErrCh:
@@ -737,17 +641,17 @@ func writeSnapshots(
 	default:
 	}
 	commitStart := time.Now()
-	// Same as the domain stores above: the branch rows are copied once, then dropped.
-	branches := func(yield func(prefix, data []byte) error) error {
-		err := result.BranchIterate(yield)
-		result.CloseBranches()
-		return err
+	// Same as the domain stores above: the records are copied once, then dropped.
+	var iterErr error
+	records := func(yield func(snap.DomainEntry) bool) {
+		iterErr = result.Iterate(func(k, v []byte) bool { return yield(snap.DomainEntry{Key: k, Value: v}) })
+		result.Close()
 	}
-	if err := snap.WriteCommitment(ctx, w, fullRange, keyStateValue, branches, nBranches); err != nil {
-		return common.Hash{}, fmt.Errorf("writeSnapshots: WriteCommitment: %w", err)
+	if err := w.WriteDomain(ctx, snap.DomainCommitment, fullRange, result.Count, records); err != nil || iterErr != nil {
+		return common.Hash{}, fmt.Errorf("writeSnapshots: write commitment: %w", errors.Join(iterErr, err))
 	}
 	if cfg.Verbose {
-		fmt.Printf("client/erigon: timing WriteCommitment %s\n", time.Since(commitStart).Round(time.Second))
+		fmt.Printf("client/erigon: timing WriteDomain(commitment) %s\n", time.Since(commitStart).Round(time.Second))
 	}
 
 	if cfg.Verbose {
@@ -755,8 +659,8 @@ func writeSnapshots(
 		runtime.ReadMemStats(&ms)
 		fmt.Printf("client/erigon: memory: go_heap=%.1fGiB go_sys=%.1fGiB (pebble arenas/caches are off-heap C malloc; mmapped .kv pages are kernel-reclaimable — RSS overstates committed use)\n",
 			float64(ms.HeapAlloc)/(1<<30), float64(ms.Sys)/(1<<30))
-		fmt.Printf("client/erigon: wrote snapshots: spec=%d autofill_accounts=%d contracts=%d storage_slots=%d branches=%d workers=%d root=%s\n",
-			len(foundational.Spec), stats.AccountsCreated, stats.ContractsCreated, stats.StorageSlotsCreated, nBranches, N, result.Root.Hex())
+		fmt.Printf("client/erigon: wrote snapshots: spec=%d autofill_accounts=%d contracts=%d storage_slots=%d commitment_entries=%d workers=%d root=%s\n",
+			len(foundational.Spec), stats.AccountsCreated, stats.ContractsCreated, stats.StorageSlotsCreated, result.Count, N, result.Root.Hex())
 		fmt.Printf("client/erigon: domain entry counts: accounts=%d storage=%d code=%d\n",
 			counts.accounts, counts.storage, counts.code)
 	}
@@ -809,10 +713,10 @@ func autofillEncodeWorker(
 				return senders.flushAll()
 			}
 			if ew.giant != nil {
-				part := uint8(internalcommitment.InputPart(ew.addr[:]))
+				key := internalcommitment.AccountKey(ew.addr)
 				for j := ew.lo; j < ew.hi; j++ {
-					key, value := ew.giant.Slot(j)
-					if err := encodeStorageSlot(ctx, ew.addr, key, value, part, senders, counts); err != nil {
+					slot, value := ew.giant.Slot(j)
+					if err := encodeStorageSlot(ctx, ew.addr, key, slot, value, senders, counts); err != nil {
 						return err
 					}
 				}
@@ -824,10 +728,9 @@ func autofillEncodeWorker(
 }
 
 // encodeEntity is the worker-side encode for one alloc entry. Emits:
-//   - 1 account row → accounts channel (always)
+//   - 1 account row → accounts + commitIn channels (always)
 //   - 1 code row → code channel (only if entity has bytecode)
 //   - len(entry.Storage) storage rows → storage + commitIn channels
-//   - 1 commitment-input row → commitIn channel (account-level update)
 //
 // All composite keys + encoded values are computed here (CPU-bound).
 // The per-domain writer goroutines absorb the disk-bound Put.
@@ -839,34 +742,26 @@ func encodeEntity(
 ) error {
 	// Snapshot keys are plain addr (20 bytes) — no rangeIdx prefix in
 	// the single-tier [0,1) layout.
-	addrKey := make([]byte, 20)
-	copy(addrKey, ew.addr[:])
+	addrKey := bytes.Clone(ew.addr[:])
 
 	// Accounts snapshot value: SerialiseV3.
 	acct := account.Account{
 		Nonce:    ew.entry.Nonce,
 		CodeHash: account.EmptyCodeHash,
 	}
-	var balance *uint256.Int
 	if ew.entry.Balance != nil {
 		b, overflow := uint256.FromBig(ew.entry.Balance)
 		if overflow {
 			return fmt.Errorf("encodeEntity: balance overflow for %s", ew.addr.Hex())
 		}
 		acct.Balance = *b
-		balance = b
 	}
-	// Hash the code ONCE here (for the snapshot CodeHash) and reuse it for the
-	// commitment Update below — EncodeAccountUpdate would otherwise keccak the
-	// same bytes a second time (commitment.go). nil = no code.
 	code := ew.entry.code()
-	var codeHash *common.Hash
 	if len(code) > 0 {
-		h := crypto.Keccak256Hash(code)
-		copy(acct.CodeHash[:], h[:])
-		codeHash = &h
+		acct.CodeHash = crypto.Keccak256Hash(code)
 	}
-	if err := out.accounts.send(domainWrite{key: addrKey, value: account.SerialiseV3(acct)}); err != nil {
+	enc := account.SerialiseV3(acct)
+	if err := out.accounts.send(domainWrite{key: addrKey, value: enc}); err != nil {
 		return err
 	}
 	atomic.AddUint64(&counts.accounts, 1)
@@ -879,25 +774,16 @@ func encodeEntity(
 		atomic.AddUint64(&counts.code, 1)
 	}
 
-	// Route this account (and all its storage) to its commit-input sub-store
-	// by the first nibble of keccak(addr) — the fold's worker shard. The row
-	// is KEYED by the full hashed key with the plain key in the value
-	// (EncodeInputRow), giving the fold sequential reads; the keccak stays on
-	// this parallel encode worker.
-	hashedAddr := internalcommitment.HashedKey(addrKey)
-	part := hashedAddr[0]
-
-	// Inline storage (foundational PreAlloc + contract autofill).
+	// The commit-input rows of an account and its storage carry their domain
+	// values, keyed by trie path, in the sub-store of the account's first
+	// nibble; the keccaks stay on this parallel encode worker.
+	key := internalcommitment.AccountKey(ew.addr)
 	for slot, value := range ew.entry.Storage {
-		if err := encodeStorageSlot(ctx, ew.addr, slot, value, part, out, counts); err != nil {
+		if err := encodeStorageSlot(ctx, ew.addr, key, slot, value, out, counts); err != nil {
 			return err
 		}
 	}
-
-	// Commitment input: account-level Update. Reuse the code hash computed
-	// above (no second keccak).
-	commitBytes := internalcommitment.EncodeAccountUpdateCodeHash(ew.entry.Nonce, balance, codeHash)
-	return out.commitIn.send(domainWrite{key: hashedAddr, value: internalcommitment.EncodeInputRow(addrKey, commitBytes), part: part})
+	return out.commitIn.send(domainWrite{key: key[:], value: enc, part: internalcommitment.Part(key[:])})
 }
 
 // encodeStorageSlot encodes one (addr, slot, value) tuple. Skip on
@@ -906,19 +792,18 @@ func encodeEntity(
 func encodeStorageSlot(
 	ctx context.Context,
 	addr common.Address,
+	accountKey [32]byte,
 	slotKey common.Hash,
 	slotValue common.Hash,
-	part uint8, // commit-input sub-store = the owning account's part
 	out *domainSenders,
 	counts *domainCounts,
 ) error {
-	trimmed := trimLeadingZeros(slotValue[:])
+	trimmed := bytes.TrimLeft(slotValue[:], "\x00")
 	if len(trimmed) == 0 {
 		return nil
 	}
-	// Plain key (addr || slot = 52 bytes) for both snapshot and
-	// commitment-input. No rangeIdx prefix in the single-tier [0,1)
-	// layout — same key shape for both downstream consumers.
+	// Plain key (addr || slot = 52 bytes). No rangeIdx prefix in the
+	// single-tier [0,1) layout.
 	plainKey := make([]byte, 0, 20+32)
 	plainKey = append(plainKey, addr[:]...)
 	plainKey = append(plainKey, slotKey[:]...)
@@ -926,11 +811,7 @@ func encodeStorageSlot(
 		return err
 	}
 	atomic.AddUint64(&counts.storage, 1)
-
-	commitBytes := internalcommitment.EncodeStorageUpdate(slotValue[:])
-	// Same part as the owning account: HashedKey(addr||slot)[0] derives
-	// from keccak(addr).
-	return out.commitIn.send(domainWrite{key: internalcommitment.HashedKey(plainKey), value: internalcommitment.EncodeInputRow(plainKey, commitBytes), part: part})
+	return out.commitIn.send(domainWrite{key: internalcommitment.StorageKey(accountKey, slotKey), value: trimmed, part: internalcommitment.Part(accountKey[:])})
 }
 
 // domainWriter drains a single per-domain channel into the
@@ -998,15 +879,4 @@ func domainWriter(
 			}
 		}
 	}
-}
-
-// trimLeadingZeros returns the suffix of b after the longest run of
-// leading zero bytes. Returns an empty slice for an all-zero input
-// (matches Erigon's storage-domain "absent = zero" semantics).
-func trimLeadingZeros(b []byte) []byte {
-	i := 0
-	for i < len(b) && b[i] == 0 {
-		i++
-	}
-	return b[i:]
 }

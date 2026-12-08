@@ -290,7 +290,7 @@ NETH_CFG
             #   "[rpc] download of segments not complete yet. please
             #   wait StageSnapshots to finish"
             # Daemon uses the state-actor-erigon image's locally-built
-            # erigon binary (stock upstream, pinned commit 546790a6a7 — no
+            # erigon binary (stock upstream, the pinned commit — no
             # patches). Override the image's default entrypoint to
             # /usr/local/bin/erigon since state-actor-erigon is a
             # multi-purpose image (state-actor binary + erigon binary).
@@ -644,13 +644,9 @@ echo " Overall wall time: $((overall_end - overall_start)) seconds"
 echo "═══════════════════════════════════════════════"
 
 # Cross-client genesis state-root invariance: same YAML through every
-# client must produce the same root. Erigon uses HexPatriciaHashed and
-# the rest use a standard MPT, but they are SPEC-equivalent on genesis
-# input (proven byte-for-byte by
-# internal/erigon/_fixtures/commitment/h4_test.go's
-# TestH4_HexPatriciaHashed_MatchesMPT — both produce identical
-# 32-byte roots over the same alloc). Compares only clients with
-# status=ok.
+# client must produce the same root (for erigon, pinned by
+# internal/erigon/commitment's TestBuildMatchesErigonAndMPT). Compares
+# only clients with status=ok.
 echo
 echo "═══════════════════════════════════════════════════════════════"
 echo " Cross-client genesis state-root invariance"

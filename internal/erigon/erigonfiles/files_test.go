@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/erigontech/erigon/db/datastruct/btindex"
-	"github.com/erigontech/erigon/db/recsplit"
 	"github.com/erigontech/erigon/db/seg"
 	"github.com/erigontech/erigon/db/state/statecfg"
 
@@ -28,7 +27,7 @@ func fixtureCode(addr []byte) []byte {
 }
 
 // TestFilesErigonReadsBack writes all four domains through snap.Writer, then reads every key back
-// with Erigon's own readers, the accessor the schema gives each domain (B-tree or hash map) and the
+// with Erigon's own readers, the B-tree accessor the schema gives each domain and the
 // .kv at the schema's compression, and checks an absent key isn't found. Each domain the schema
 // compresses must also carry a pattern dictionary: a file written without one reads fine but costs
 // a node more pages per read (study round 14). Whether a node picks the files up by name and
@@ -110,44 +109,22 @@ func readBack(t *testing.T, cfg statecfg.DomainCfg, paths map[string]string, ps 
 	if hasDict, compressed := dec.DictWords() > 0, cfg.Compression != seg.CompressNone; hasDict != compressed {
 		t.Errorf("%s: pattern dictionary %v, schema compresses %v", cfg.Name, hasDict, compressed)
 	}
-	g := seg.NewReader(dec.MakeGetter(), cfg.Compression)
-
-	var get func(key []byte) (k, v []byte, found bool)
-	switch {
-	case cfg.Accessors.Has(statecfg.AccessorBTree):
-		btDec, bt, err := btindex.OpenBtreeIndexAndDataFile(paths["bt"], paths["kv"], cfg.Compression)
+	if !cfg.Accessors.Has(statecfg.AccessorBTree) {
+		t.Fatalf("%s: schema lists no B-tree accessor", cfg.Name)
+	}
+	btDec, bt, err := btindex.OpenBtreeIndexAndDataFile(paths["bt"], paths["kv"], cfg.Compression)
+	if err != nil {
+		t.Fatalf("%s: Erigon can't open the B-tree: %v", cfg.Name, err)
+	}
+	defer btDec.Close()
+	defer bt.Close()
+	btg := seg.NewReader(btDec.MakeGetter(), cfg.Compression)
+	get := func(key []byte) ([]byte, []byte, bool) {
+		k, v, _, found, err := bt.Get(key, nil, btg)
 		if err != nil {
-			t.Fatalf("%s: Erigon can't open the B-tree: %v", cfg.Name, err)
+			t.Fatalf("%s: B-tree lookup of %x: %v", cfg.Name, key, err)
 		}
-		defer btDec.Close()
-		defer bt.Close()
-		btg := seg.NewReader(btDec.MakeGetter(), cfg.Compression)
-		get = func(key []byte) ([]byte, []byte, bool) {
-			k, v, _, found, err := bt.Get(key, nil, btg)
-			if err != nil {
-				t.Fatalf("%s: B-tree lookup of %x: %v", cfg.Name, key, err)
-			}
-			return k, v, found
-		}
-	case cfg.Accessors.Has(statecfg.AccessorHashMap):
-		idx, err := recsplit.OpenIndex(paths["kvi"])
-		if err != nil {
-			t.Fatalf("%s: Erigon can't open the hash map: %v", cfg.Name, err)
-		}
-		defer idx.Close()
-		rd := recsplit.NewIndexReader(idx)
-		get = func(key []byte) ([]byte, []byte, bool) {
-			off, ok := rd.Lookup(key)
-			if !ok {
-				return nil, nil, false
-			}
-			g.Reset(off)
-			k, _ := g.Next(nil)
-			v, _ := g.Next(nil)
-			return k, v, bytes.Equal(k, key)
-		}
-	default:
-		t.Fatalf("%s: schema lists no key accessor", cfg.Name)
+		return k, v, found
 	}
 
 	for _, p := range ps {

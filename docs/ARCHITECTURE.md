@@ -233,12 +233,14 @@ configurable worker pool / batch size at the generator level.
   per leaf: one full-path row, one nibble-path row). Writes
   `metadata.json` + `ethrex-genesis.json` sidecars. Behind the
   `cgo_ethrex` build tag.
-- **erigon** (`client/erigon/run_cgo.go`): cgo + mdbx-go + a vendored
-  commitment lib. Runs stock upstream erigon as a CLI (`erigon init`,
+- **erigon** (`client/erigon/run_cgo.go`): cgo + mdbx-go + Erigon's own
+  snapshot and commitment code. Runs stock upstream erigon as a CLI (`erigon init`,
   then the daemon — no upstream patch). Bulk state (accounts / storage
   / code / commitment) streams into Erigon v3 flat snapshot `.kv` files
   and their accessors, each written by the pinned Erigon's own writers
   (`internal/erigon/erigonfiles`) at that Erigon's file versions; the
+  commitment domain holds Erigon's commitment v3 records, built in one
+  pass over the state in trie order (`internal/erigon/commitment`); the
   MDBX stays minimal (genesis header with a patched `stateRoot` + chain
   config). The "fat genesis" construction (`MaxTxNum[0]=StepSize-1`,
   genesis `BodyForStorage.TxCount=StepSize` + `Sequence[EthTx]=StepSize`
@@ -456,7 +458,7 @@ state-actor/
 │   ├── reth/                        # Reth-side codec (MDBX wire format)
 │   ├── neth/                        # Nethermind-side helpers
 │   ├── ethrex/                      # ethrex path-keyed trie codec + RocksDB helpers
-│   ├── erigon/                      # erigon snapshot layout (snap), Erigon-backed file writer (erigonfiles) + helpers
+│   ├── erigon/                      # erigon snapshot layout (snap), Erigon-backed file writer (erigonfiles), commitment v3 builder + helpers
 │   ├── nimbus/                      # nimbus Aristo vertex codec, vertex-ID scheme, Kvt keys, verifier
 │   ├── engineapi/                   # Mock CL engine-API driver (besu / nethermind boot)
 │   ├── e2e_testing/                 # Shared per-client TestE2ESuite phases + checks + RPC oracle
