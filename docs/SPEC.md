@@ -52,7 +52,10 @@ One of:
 - `eoa` — an externally-owned account. May set `code:` (e.g. an EIP-7702
   23-byte `0xef0100<addr>` delegation marker). May set
   `approximate_size_bytes:` for delegated-storage bloat. MUST NOT set
-  `template:` or `parameters:`.
+  `template:` or `parameters:`. Needs a non-zero `balance:`, a non-zero
+  `nonce:` or `code:`: with none of them the account is empty (EIP-161;
+  storage does not count), which the genesis of a merged chain cannot
+  hold (EIP-7523), and the build rejects the entity.
 
 ### Address resolution (three deterministic modes)
 

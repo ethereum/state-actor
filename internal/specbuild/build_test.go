@@ -407,6 +407,33 @@ func TestBuildRejectsEmptySpec(t *testing.T) {
 	}
 }
 
+// An entity that expands to an empty account (EIP-161: nonce 0, balance 0, no code; storage does
+// not count) is rejected: EIP-7523 forbids one in the genesis of a chain merged at genesis.
+func TestBuildRejectsEmptyAccount(t *testing.T) {
+	for name, tc := range map[string]struct {
+		fields string
+		empty  bool
+	}{
+		"nothing set":           {"", true},
+		"explicit zero balance": {"    balance: \"0\"\n", true},
+		"storage only":          {"    approximate_size_bytes: 6400\n", true},
+		"balance":               {"    balance: \"1\"\n", false},
+		"nonce":                 {"    nonce: 1\n", false},
+		"code":                  {"    code: \"0xef01001111111111111111111111111111111111111111\"\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := parseSpec(t, "entities:\n  - kind: eoa\n    name: probe\n"+tc.fields)
+			_, _, err := Build(s, defaultOpts)
+			switch {
+			case tc.empty && (err == nil || !strings.Contains(err.Error(), "empty account")):
+				t.Fatalf("Build = %v; want an empty-account error", err)
+			case !tc.empty && err != nil:
+				t.Fatalf("Build: %v", err)
+			}
+		})
+	}
+}
+
 // TestBuildDeterminismEndToEnd is the strongest determinism guarantee
 // the feature ships: same YAML + same seed → byte-identical PreAlloc
 // across runs. Pins addresses, account fields, code, AND every
@@ -493,6 +520,7 @@ func TestBuild_TargetSizeTruncatesSpec(t *testing.T) {
 	for i := 0; i < numEntities; i++ {
 		sb.WriteString("  - kind: eoa\n")
 		sb.WriteString(fmt.Sprintf("    name: e%d\n", i))
+		sb.WriteString("    nonce: 1\n")
 	}
 	s := parseSpec(t, sb.String())
 
@@ -545,6 +573,7 @@ func TestBuild_TargetSizeZeroIsUnlimited(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		sb.WriteString("  - kind: eoa\n")
 		sb.WriteString(fmt.Sprintf("    name: u%d\n", i))
+		sb.WriteString("    nonce: 1\n")
 	}
 	s := parseSpec(t, sb.String())
 

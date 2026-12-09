@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math"
+	"math/big"
 	mrand "math/rand"
 	"testing"
 
@@ -83,7 +84,10 @@ func TestMainnetEOADrawsMatchCalibration(t *testing.T) {
 		name string
 		got  int
 		d    lenDist
-	}{{"eoa nonce==0", eoaNonceZero, am.nonceLen[0]}, {"eoa balance==0", eoaBalanceZero, am.balanceLen[0]}} {
+	}{
+		{"eoa nonce==0", eoaNonceZero, newLenDist(mainnetAccountClasses[0].nonceLen)},
+		{"eoa balance==0", eoaBalanceZero, newLenDist(mainnetAccountClasses[0].balanceLen)},
+	} {
 		p := float64(c.d.cum[0]) / float64(c.d.total)
 		if tol := binomialTolerance(eoaN, p); math.Abs(float64(c.got)-p*float64(eoaN)) > tol {
 			t.Errorf("%s: got %d, want %.0f ± %.0f", c.name, c.got, p*float64(eoaN), tol)
@@ -172,6 +176,74 @@ func TestPlanDrawEOANormalModelUnaffected(t *testing.T) {
 		if got.Address != want.Address || got.StateAccount.Nonce != want.StateAccount.Nonce ||
 			got.StateAccount.Balance.Cmp(want.StateAccount.Balance) != 0 || !bytes.Equal(got.Code, want.Code) {
 			t.Fatalf("draw %d: Plan.DrawEOA(nil AccountModel) diverged from GenerateEOAFlavored", i)
+		}
+	}
+}
+
+// No auto-fill draw may be an empty account (EIP-161: nonce 0, balance 0, no code). Mainnet holds
+// none, and EIP-7523 forbids one in the genesis of a chain merged at genesis.
+func TestAutofillDrawsNoEmptyAccount(t *testing.T) {
+	for _, accountModel := range []string{"normal", "mainnet"} {
+		for _, storageModel := range []StorageModel{StorageNormal, StorageMainnet} {
+			plan, err := PlanForBudgetProfile(16<<20, ProfileMainnet, storageModel)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if plan.AccountModel, err = ParseAccountModel(accountModel); err != nil {
+				t.Fatal(err)
+			}
+			plan.Giants = max(plan.Giants, 1)
+			for seed := int64(1); seed <= 2; seed++ {
+				fail := func(what string, addr [20]byte) {
+					t.Helper()
+					t.Fatalf("account-model=%s storage-model=%d seed=%d: %s %x is an empty account",
+						accountModel, storageModel, seed, what, addr)
+				}
+				rng := mrand.New(mrand.NewSource(seed))
+				for range plan.NumEOAs {
+					if a := plan.DrawEOA(rng); a.StateAccount.Nonce == 0 && a.StateAccount.Balance.IsZero() && len(a.Code) == 0 {
+						fail("EOA draw", a.Address)
+					}
+				}
+				for range plan.NumContracts {
+					if a := plan.DrawContract(rng); a.StateAccount.Nonce == 0 && a.StateAccount.Balance.IsZero() && len(a.Code) == 0 {
+						fail("contract draw", a.Address)
+					}
+				}
+				for k := range plan.Giants {
+					if g := plan.Giant(seed, k); g.Nonce == 0 && g.Balance.IsZero() && len(g.Code) == 0 {
+						fail("giant", g.Address)
+					}
+				}
+			}
+		}
+	}
+}
+
+// The eoa class's split balance lengths (newEOABalanceLen) must give a zero nonce no zero balance
+// and keep the table's balance lengths exactly: for every length l,
+// nonceLen[0] * P(l | zero nonce) + (count - nonceLen[0]) * P(l | non-zero nonce) = balanceLen[l].
+func TestEOABalanceLenSplitKeepsTable(t *testing.T) {
+	eoa := mainnetAccountClasses[0]
+	zeroNonce, nonZeroNonce := newEOABalanceLen(eoa)
+	if zeroNonce.cum[0] != 0 {
+		t.Fatalf("a zero nonce draws a zero balance with weight %d of %d", zeroNonce.cum[0], zeroNonce.total)
+	}
+	share := func(d lenDist, l int) *big.Rat {
+		w := d.cum[l]
+		if l > 0 {
+			w -= d.cum[l-1]
+		}
+		return new(big.Rat).SetFrac(new(big.Int).SetUint64(w), new(big.Int).SetUint64(d.total))
+	}
+	zeroNonces := new(big.Rat).SetUint64(eoa.nonceLen[0])
+	nonZeroNonces := new(big.Rat).SetUint64(eoa.count - eoa.nonceLen[0])
+	for l, want := range eoa.balanceLen {
+		got := new(big.Rat).Add(
+			new(big.Rat).Mul(zeroNonces, share(zeroNonce, l)),
+			new(big.Rat).Mul(nonZeroNonces, share(nonZeroNonce, l)))
+		if got.Cmp(new(big.Rat).SetUint64(want)) != 0 {
+			t.Errorf("balance length %d: the split draws %s accounts, the table has %d", l, got.FloatString(3), want)
 		}
 	}
 }

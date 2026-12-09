@@ -217,11 +217,13 @@ entities:
     balance: "10000000000000000000"
     approximate_size_bytes: 25_000
 
-  # 20. Zero-balance EOA (balance: "0" must be a no-op write that still
-  # creates the account row).
+  # 20. Zero-balance EOA (balance: "0" must still create the account
+  # row). nonce: 1 keeps it from being an empty account (nonce 0,
+  # balance 0, no code), which the build rejects (EIP-7523).
   - kind: eoa
     name: zero-balance-eoa
     balance: "0"
+    nonce: 1
 
   # 21. Hex-string balance form (the parser accepts both decimal and
   # 0x-prefixed; common when copy-pasting from cast / etherscan).

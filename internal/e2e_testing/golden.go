@@ -35,7 +35,7 @@ func GoldenStateRootCfg(dbPath string) generator.Config {
 }
 
 // GoldenGiantRoot is the state root of GoldenGiantRootCfg on every MPT client.
-var GoldenGiantRoot = common.HexToHash("0xfb4f8deccd5dbb6fb27ca77f972504112e3e653793cb66aea7268a73de44ce7d")
+var GoldenGiantRoot = common.HexToHash("0xc701bc3d3f6f213c1e83610800e1bbe63a52c50d3921b3eb7813da39b88b9343")
 
 // GoldenGiantRootCfg is GoldenStateRootCfg under --storage-model=mainnet and
 // --account-model=mainnet plus one 1M-slot giant, so every writer's
