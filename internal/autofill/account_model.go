@@ -126,12 +126,19 @@ func newMainnetAccountModel() *AccountModel {
 // and EIP-7523 forbids one in the genesis of a chain merged at genesis. The table counts the two
 // lengths separately, and independent draws would pair the two zeros for 2% of the class.
 //
-// The split gives that pair no weight and every other pair the weight independent draws give it,
-// rescaled so that the class's nonce lengths and balance lengths both stay the table's:
+// The census holds no empty account, so each of its balanceLen[0] zero-balance eoas has a non-zero
+// nonce. A zero nonce therefore never draws a zero balance, and a non-zero nonce draws one with
+// probability balanceLen[0] / (count - nonceLen[0]). A non-zero balance takes its length from the
+// table's non-zero lengths whatever the nonce; that is the one assumption, since the census does
+// not pair the two lengths. The class's nonce lengths and balance lengths both stay the table's:
 //
 //	zero nonce:     length l > 0 weighs balanceLen[l]
 //	non-zero nonce: length 0 weighs balanceLen[0] * (count - balanceLen[0])
 //	                length l > 0 weighs balanceLen[l] * (count - balanceLen[0] - nonceLen[0])
+//
+// A regenerated table must keep nonceLen[0] + balanceLen[0] <= count, which a census without empty
+// accounts does, and (count - balanceLen[0]) * (count - nonceLen[0]), the sum of the non-zero-nonce
+// weights, below 2^63 for rng.Int63n (4.7e16 today).
 func newEOABalanceLen(eoa accountClassTable) (zeroNonce, nonZeroNonce lenDist) {
 	zero := slices.Clone(eoa.balanceLen)
 	zero[0] = 0

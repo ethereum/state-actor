@@ -229,15 +229,15 @@
   genesis, and mainnet holds none. Two paths wrote them.
   `--account-model=mainnet` drew a plain EOA's nonce size and balance size
   independently, so about 2% of plain EOAs got a zero nonce with a zero
-  balance; the draw now gives that pair no weight and still reproduces both
-  census histograms exactly. A `--spec` entity could also declare one
-  (`kind: eoa` with no balance, nonce or code); the build now rejects it
-  with an error that names the entity. State roots under
-  `--account-model=mainnet` change (`e2e_testing.GoldenGiantRoot` is
-  rotated), so datadirs generated with that flag must be regenerated to be
-  free of empty accounts. The default account model never drew one and its
-  roots are unchanged. Fixture entity 20 (`zero-balance-eoa`) gets
-  `nonce: 1`.
+  balance; a zero nonce now never draws a zero balance, and both census
+  histograms are still reproduced exactly. A `--spec` entity could also
+  declare one (`kind: eoa` with no balance, nonce or code); the build now
+  rejects it with an error that gives the entity's index and address. State
+  roots under `--account-model=mainnet` change
+  (`e2e_testing.GoldenGiantRoot` is rotated), so datadirs generated with
+  that flag must be regenerated to be free of empty accounts. The default
+  account model never drew one and its roots are unchanged. Fixture entity
+  20 (`zero-balance-eoa`) gets `nonce: 1`.
 
 ### Added
 - **`--account-model=mainnet` draws auto-fill accounts from a mainnet census.**
