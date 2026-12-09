@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	mrand "math/rand"
+	"slices"
 	"sort"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -30,8 +31,11 @@ type AccountModel struct {
 	// contract).
 	eoaClassCum [3]uint64
 
-	nonceLen   [3]lenDist
-	balanceLen [3]lenDist
+	nonceLen [3]lenDist
+	// balanceLen[0], the eoa class's, holds for a non-zero nonce; a zero nonce draws from
+	// eoaZeroNonceBalanceLen (see newEOABalanceLen).
+	balanceLen             [3]lenDist
+	eoaZeroNonceBalanceLen lenDist
 
 	storageNonceLen   lenDist
 	storageBalanceLen lenDist
@@ -109,6 +113,7 @@ func newMainnetAccountModel() *AccountModel {
 		am.nonceLen[i] = newLenDist(cls.nonceLen)
 		am.balanceLen[i] = newLenDist(cls.balanceLen)
 	}
+	am.eoaZeroNonceBalanceLen, am.balanceLen[0] = newEOABalanceLen(mainnetAccountClasses[0])
 	storage := mainnetAccountClasses[3]
 	am.storageNonceLen = newLenDist(storage.nonceLen)
 	am.storageBalanceLen = newLenDist(storage.balanceLen)
@@ -116,12 +121,37 @@ func newMainnetAccountModel() *AccountModel {
 	return am
 }
 
+// newEOABalanceLen splits the eoa class's balance lengths by whether the nonce is zero. An eoa has
+// no code, so a zero nonce with a zero balance is an empty account (EIP-161): mainnet holds none,
+// and EIP-7523 forbids one in the genesis of a chain merged at genesis. The table counts the two
+// lengths separately, and independent draws would pair the two zeros for 2% of the class.
+//
+// The split gives that pair no weight and every other pair the weight independent draws give it,
+// rescaled so that the class's nonce lengths and balance lengths both stay the table's:
+//
+//	zero nonce:     length l > 0 weighs balanceLen[l]
+//	non-zero nonce: length 0 weighs balanceLen[0] * (count - balanceLen[0])
+//	                length l > 0 weighs balanceLen[l] * (count - balanceLen[0] - nonceLen[0])
+func newEOABalanceLen(eoa accountClassTable) (zeroNonce, nonZeroNonce lenDist) {
+	zero := slices.Clone(eoa.balanceLen)
+	zero[0] = 0
+
+	nonZero := make([]uint64, len(eoa.balanceLen))
+	withBalance := eoa.count - eoa.balanceLen[0]
+	nonZero[0] = eoa.balanceLen[0] * withBalance
+	for l := 1; l < len(nonZero); l++ {
+		nonZero[l] = eoa.balanceLen[l] * (withBalance - eoa.nonceLen[0])
+	}
+	return newLenDist(zero), newLenDist(nonZero)
+}
+
 // drawEOA draws one storage-less account. RNG draw order (fixed; an independent branch from
 // generateEOAFlavored's sequence, used only when AccountModel != nil):
 //  1. rng.Read(addr[20])
 //  2. class: rng.Int63n over the 3 storage-less classes (eoa/delegation/contract)
 //  3. nonce length: rng.Int63n over the class's nonce CDF, then rng.Read(the length's bytes)
-//  4. balance length: rng.Int63n over the class's balance CDF, then rng.Read(the length's bytes)
+//  4. balance length: rng.Int63n over the class's balance CDF (the eoa class has one for a zero
+//     nonce and one for a non-zero nonce), then rng.Read(the length's bytes)
 //  5. class-specific: eoa draws nothing further; delegation draws rng.Intn(DelegationTargetPoolSize)
 //     (the normal model's fixed target pool); contract draws one rng.Int63n code rank (see
 //     codeModel.draw).
@@ -132,8 +162,13 @@ func (am *AccountModel) drawEOA(rng *mrand.Rand, skipDerivedHashes bool) *entity
 	r := uint64(rng.Int63n(int64(am.eoaClassCum[2])))
 	class := sort.Search(3, func(i int) bool { return am.eoaClassCum[i] > r })
 
-	nonce := drawSignificantUint64(rng, am.nonceLen[class].draw(rng))
-	balance := drawSignificantUint256(rng, am.balanceLen[class].draw(rng))
+	nonceLen := am.nonceLen[class].draw(rng)
+	nonce := drawSignificantUint64(rng, nonceLen)
+	balanceLen := &am.balanceLen[class]
+	if class == 0 && nonceLen == 0 { // eoa: a zero balance too would make an empty account
+		balanceLen = &am.eoaZeroNonceBalanceLen
+	}
+	balance := drawSignificantUint256(rng, balanceLen.draw(rng))
 
 	acc := &entitygen.Account{
 		Address: addr,
