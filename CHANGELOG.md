@@ -223,6 +223,22 @@
   compaction at all on its RocksDB history CFs; it now does (a no-op unless
   `--archive`).
 
+### Fixed
+- **No generated account is empty any more (nonce 0, balance 0, no code).**
+  EIP-7523 forbids an empty account in the genesis of a chain merged at
+  genesis, and mainnet holds none. Two paths wrote them.
+  `--account-model=mainnet` drew a plain EOA's nonce size and balance size
+  independently, so about 2% of plain EOAs got a zero nonce with a zero
+  balance; the draw now gives that pair no weight and still reproduces both
+  census histograms exactly. A `--spec` entity could also declare one
+  (`kind: eoa` with no balance, nonce or code); the build now rejects it
+  with an error that names the entity. State roots under
+  `--account-model=mainnet` change (`e2e_testing.GoldenGiantRoot` is
+  rotated), so datadirs generated with that flag must be regenerated to be
+  free of empty accounts. The default account model never drew one and its
+  roots are unchanged. Fixture entity 20 (`zero-balance-eoa`) gets
+  `nonce: 1`.
+
 ### Added
 - **`--account-model=mainnet` draws auto-fill accounts from a mainnet census.**
   `normal` (default) is unchanged. `mainnet` draws each storage-less account's
