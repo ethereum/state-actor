@@ -363,13 +363,13 @@ after every check has passed.
 1. Directory and manifest: the directory entries (section 4); the JSON rules (section 8.3); the members (section
    8.2); the config (section 8.4); `configDigest` (section 8.5); the header members, widths and fixed values (section
    8.6). Each data file's size `B` equals its `bytes`.
-2. Framing of each data file: `magic`, the manifest's `version`, and `hashFn` `0x0001` in all 17; trailer counts that
-   fit `B`, in this order so that nothing overflows. For a part: `accountCount ≤ (B − 32) / 25`, then
+2. Framing of each data file: a data file of fewer than 32 bytes is invalid, and a reader checks this before it reads
+   the trailer. Then `magic`, the manifest's `version`, and `hashFn` `0x0001` in all 17; trailer counts that fit `B`,
+   in this order so that nothing overflows. For a part: `accountCount ≤ (B − 32) / 25`, then
    `partSlotCount ≤ (B − 32 − 25·accountCount) / 34`. For the code file: `codeCount ≤ (B − 32) / 35`, then
    `codeBytes ≤ B − 32 − 34·codeCount`. A reader that holds a whole data file reads its trailer first. A reader that
-   streams a data file holds back the last 20 bytes it has received. At the end of the stream, a data file of fewer
-   than 32 bytes is invalid; otherwise the last 20 bytes are the trailer, `B` is the number of bytes received, and the
-   reader runs these bounds then.
+   streams a data file holds back the last 20 bytes it has received; at the end of the stream they are the trailer,
+   `B` is the number of bytes received, and the reader runs these bounds then.
 3. Entries: the canonical form (section 6), the part nibble of each account, a known `kind`, the `codeSize` and
    `codeLen` ranges, and no entry cut off before the trailer. A reader that holds the whole data file also checks
    these bounds before it allocates memory for an entry, with `rem` the bytes left before the trailer:
