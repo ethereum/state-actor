@@ -120,7 +120,7 @@ uint          = len[1] | bytes[len]
 
 ## 6. Canonical form
 
-A producer MUST write an artifact with these properties, and a reader MUST refuse an artifact without them:
+A producer MUST write an artifact with these properties, and a reader MUST judge an artifact without them invalid:
 
 1. In each part, accounts are in strictly ascending order of `hashFn(address)`, compared as byte strings.
 2. In each account, slots are in strictly ascending order of `hashFn(slot)`.
@@ -194,7 +194,7 @@ The top-level object has exactly these members:
 |---|---|---|
 | `format` | yes | the string `"eth-genesis-state"` |
 | `version` | yes | the integer `1`; equal to every part's `version` |
-| `trie` | yes | `"mpt"`: `header.stateRoot` is the state root of section 7. `"none"`: the producer claims no root. `"pbt"` and `"eip7864"` are reserved. A reader refuses every value but `"mpt"` and `"none"` |
+| `trie` | yes | `"mpt"`: `header.stateRoot` is the state root of section 7. `"none"`: the producer claims no root. `"pbt"` and `"eip7864"` are reserved. A reader judges every value but `"mpt"` and `"none"` invalid |
 | `config` | yes | the chain config (section 8.4) |
 | `configDigest` | yes | data, 32 bytes: keccak256 of the canonical encoding of `config` (section 8.5) |
 | `header` | yes | the block-0 header (section 8.6) |
@@ -204,7 +204,7 @@ The top-level object has exactly these members:
 ### 8.3 JSON rules
 
 - The manifest is I-JSON (RFC 7493), UTF-8, with no byte order mark: its first three bytes MUST NOT be `EF BB BF`.
-- No member name repeats in any object of the manifest; a reader MUST refuse a repeat.
+- No member name repeats in any object of the manifest; a reader MUST judge a manifest with a repeat invalid.
 - Every number outside `generator` MUST match `0|[1-9][0-9]*`: no sign, fraction, exponent or leading zero. A reader
   MUST decode it exactly, at any size.
 - `null` is not a valid value anywhere in `config` or `header`.
@@ -256,7 +256,7 @@ Vectors:
 | `{"chainId":1337,"terminalTotalDifficulty":0}` (an encoding vector only; it is not a valid version-1 config) | `0xd8e91311706520fa11c8b9d42e2f0c88bcf6cdfccc2e740cba9c8f46a4453069` |
 | `{"berlinBlock":0,"blobSchedule":{"cancun":{"baseFeeUpdateFraction":3338477,"max":6,"target":3},"prague":{"baseFeeUpdateFraction":5007716,"max":9,"target":6}},"byzantiumBlock":0,"cancunTime":0,"chainId":1337,"constantinopleBlock":0,"depositContractAddress":"0x00000000219ab540356cbb839cbe05303d7705fa","eip150Block":0,"eip155Block":0,"eip158Block":0,"homesteadBlock":0,"istanbulBlock":0,"londonBlock":0,"petersburgBlock":0,"pragueTime":0,"shanghaiTime":0,"terminalTotalDifficulty":0}` | `0xc9f920d3411bef6aad44cb9c0fd319322a6b0a604f13e149ec734ba08c83ab5d` |
 
-A reader MUST compute the digest and MUST refuse a mismatch with `configDigest`.
+A reader MUST compute the digest and MUST judge the artifact invalid when it differs from `configDigest`.
 
 ### 8.6 Header
 
@@ -405,8 +405,8 @@ refuse a giant whose address equals another account's, and two accepted draws wi
 5. Config: the producer writes `config` from `Config.Genesis.Config` with the members of section 8.4 only: each
    required member, each optional fork time whose source value is set, `depositContractAddress` as the address at
    which the producer plants the deposit contract (`syscontracts.DepositContractAddress`, in lowercase; the source
-   config holds the zero address), and the `blobSchedule` entries the table requires. Arrow Glacier, Gray Glacier and Merge Netsplit
-   at block 0 have no effect on a chain merged at genesis and are left out. The producer MUST refuse a source config
+   config holds the zero address), and the `blobSchedule` entries the table requires. Arrow Glacier, Gray Glacier and
+   Merge Netsplit at block 0 have no effect on a chain merged at genesis and are left out. The producer MUST refuse a source config
    with any other setting, such as an EIP-170 override, Bogota, a binary-trie time, a DAO fork, Ethash or Clique, and
    a source config that fails section 8.4.
 6. Header: the producer builds the header with `genesisheader.Build(genesis, 0, zero hash, root)` from the resolved
@@ -424,9 +424,9 @@ refuse a giant whose address equals another account's, and two accepted draws wi
   `CanonicalOsakaMPTRoot` = `0x1c88756ab8cd1b68417ccc3b937e083c89434698ac2ea3373303279064580892`.
 - For `GoldenGiantRootCfg`, with the same system contracts, the state root MUST be `GoldenGiantRoot` =
   `0xc701bc3d3f6f213c1e83610800e1bbe63a52c50d3921b3eb7813da39b88b9343`.
-- Both configurations leave `Config.Genesis` nil, so `genesis.OrDefault` gives Prague. The state root does not depend
-  on the fork; the header, block-0 hash and `configDigest` that the fixture (section 12) publishes for these cases
-  are those of the fork the fixture sets.
+- Both configurations leave `Config.Genesis` nil, so `genesis.OrDefault` gives Prague. The two roots hold for Prague
+  and Osaka. With Amsterdam the root differs, because `AddAmsterdamSystemContracts` adds accounts. The fixture
+  (section 12) publishes both cases with Prague, with their header, block-0 hash and `configDigest`.
 
 ## 12. Conformance fixture
 
@@ -441,26 +441,27 @@ and the keccak256 of its exact archive bytes. It holds:
   bytes; the system contracts; a precompile address with a record and one without; an account with storage drawn as
   a giant.
 - **Rejection cases**, each given as a base artifact, one change, and the check of section 9 that it targets. The
-  expected result is refusal; the diagnostic may name another violated check. The set covers every check, for
+  expected verdict is invalid; the diagnostic may name another violated check. The set covers every check, for
   example: a reserved `trie`; an unknown `hashFn`; two non-empty parts swapped; code or slots cut off, with `bytes` set
   to the new size; a non-minimal uint; wrong counts; a wrong crc; a wrong digest; a repeated JSON member; a byte order
   mark; an unknown header or config member; an uppercase hex digit in `config`; a fork time out of order; a missing and
-  an extra Amsterdam member; a non-zero `logsBloom`; an empty account; a `slotCount` over the bound; a symbolic link in
-  the directory.
+  an extra Amsterdam member; a non-zero `logsBloom`; an empty account; a `slotCount` over the bound; `manifest.json` or a
+  part file that is a symbolic link.
 - **Anchor cases**, each given as four inputs (the artifact, the expected block hash or none, the expected
   `configDigest` or none, and whether the reader requires an anchor) and three outcomes (artifact valid or invalid,
   anchored or unanchored, imported or refused). The set covers every row of the table in section 10, including a
   successful `trie` `"none"` artifact.
 - **Producer cases**: one `Config` with two worker counts and two temporary paths gives byte-identical parts and equal
-  decoded manifests without `generator`; each refusal of sections 11.1 to 11.3 has an input that triggers it, except the
-  keccak256 collision refusal, which a producer unit test exercises with an injected sort key.
+  decoded manifests without `generator`; the two golden cases of section 11.4, with Prague; each refusal of sections
+  11.1 to 11.3 has an input that triggers it, except the keccak256 collision refusal, which a producer unit test
+  exercises with an injected sort key.
 
 ## 13. Versioning
 
 A change to the part layout, the canonical form, the state root mapping, the config table, the header table or a
 reader check makes a new `version`. A fork that adds a header member or a config member is such a change, and so is a
 fork that changes what an account or a slot holds (EIP-8188, for example, adds a `last_written_block` to both). A
-version-1 reader refuses every other version.
+version-1 reader judges every other version invalid.
 
 ## 14. Rationale
 
@@ -512,7 +513,7 @@ version-1 reader refuses every other version.
 | anchor | the `ANCHOR_BLOCK` header from the node's own chain | an expected block-0 hash and `configDigest`, from outside the producer |
 
 reth's `init-state` command already imports a state dump on the client side: a JSON Lines file of accounts whose
-first line can hold the state root. This format differs in its binary records, keccak order, 16 parts and closed
+first line must hold the state root. This format differs in its binary records, keccak order, 16 parts and closed
 config and header.
 
 ## 16. Out of scope
