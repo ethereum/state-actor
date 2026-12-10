@@ -22,6 +22,7 @@ func TestHonoredEntityFieldsMatrix(t *testing.T) {
 		TemplateNameSequentialEOAs:            {false, false, false, false},
 		TemplateNameSequentialPkeyEOAs:        {false, false, false, false},
 		TemplateNameSequentialPkeyDelegations: {false, false, false, false},
+		TemplateNameSequentialPkeyCode:        {false, false, false, false},
 		TemplateNameCreate2Factory:            {false, false, false, false},
 		TemplateNameCreate2Deploys:            {false, false, false, false},
 		TemplateNameCreatePreimageDeploys:     {false, false, false, false},
