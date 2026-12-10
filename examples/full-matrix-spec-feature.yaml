@@ -417,7 +417,8 @@ entities:
       code_pattern: max_diff
       code_size: 0x100
 
-  # 34. sequential_pkey_code: accounts holding code under known keys, one
+  # ── 34-35. Keyed accounts with code ─────────────────────────────────
+  # sequential_pkey_code: accounts holding code under known keys, one
   # with a literal 0xEF-prefixed code no transaction could deploy and one
   # with a code_pattern, so every client writer plants both.
   - kind: contract
