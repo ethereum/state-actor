@@ -416,3 +416,23 @@ entities:
       count: 2
       code_pattern: max_diff
       code_size: 0x100
+
+  # ── 34-35. Keyed accounts with code ─────────────────────────────────
+  # sequential_pkey_code: accounts holding code under known keys, one
+  # with a literal 0xEF-prefixed code no transaction could deploy and one
+  # with a code_pattern, so every client writer plants both.
+  - kind: contract
+    template: sequential_pkey_code
+    name: ci-pkey-code-literal
+    parameters:
+      start_pkey: "0x3434343434343434343434343434343434343434343434343434343434343434"
+      count: 2
+      code: "0xef01015b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b"
+  - kind: contract
+    template: sequential_pkey_code
+    name: ci-pkey-code-max-same
+    parameters:
+      start_pkey: "0x3535353535353535353535353535353535353535353535353535353535353535"
+      count: 2
+      code_pattern: max_same
+      code_size: 0x100

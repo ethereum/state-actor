@@ -25,6 +25,10 @@
 //     sequential_pkey_delegations. N EIP-7702 delegated EOAs (authority
 //     from sequential pkey, code = 0xef0100||CREATE2 target by index);
 //     backs the EEST yield_distinct_delegate_receiver layout.
+//   - sequential_pkey_code.go — kind: contract, template:
+//     sequential_pkey_code. N accounts holding the same code (literal or
+//     code_pattern) under sequential private keys; backs the EEST
+//     EIP-8151 ecrecover signers whose code the check rejects.
 //   - storage_pattern.go  — kind: contract, template: storage_pattern. Plants
 //     slot 0 = final+1 plus slot k = k for k in 1..final; backs the
 //     existing_slots=True path of test_sload_bloated / test_sstore_bloated.

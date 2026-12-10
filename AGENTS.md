@@ -7,7 +7,7 @@ The agent-facing canonical doc is **[`docs/SKILL.md`](docs/SKILL.md)** — read 
 > [!IMPORTANT]
 > The canonical reference for everything `--spec` can express is
 > [`examples/full-matrix-spec-feature.yaml`](examples/full-matrix-spec-feature.yaml).
-> CI keeps it correct: `TestBuildFullMatrix` pins the 22-entity count and
+> CI keeps it correct: `TestBuildFullMatrix` pins the entity count and
 > the cross-client `PreAlloc` count equality (byte-identity is enforced
 > downstream by the cross-client-genesis-root aggregator job); every
 > per-client `TestE2ESuite` loads it. If you
