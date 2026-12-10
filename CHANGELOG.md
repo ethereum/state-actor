@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Added
+- **`sequential_pkey_code` template.** One entity plants `count` accounts
+  that hold the same code under sequential private keys, from a literal
+  `code:` or a `code_pattern:`. The code is written straight into state,
+  so code starting with `0xEF` (EIP-3541) is planted as given. Backs the
+  execution-specs EIP-8151 ecrecover benchmarks, whose cold signers must
+  hold code the account code check rejects.
 - **`--fork=amsterdam` for `--client=geth`** (Sepolia spec, go-ethereum
   v1.17.6). The genesis header gets `blockAccessListHash` (EIP-7928, the
   empty-list hash) and `slotNumber = 0` (EIP-7843); the hash is pinned
