@@ -72,28 +72,43 @@ func parseSequentialRecoveredAccountsParams(params map[string]any) (sequentialRe
 		}
 	}
 	hash, err := ParseHexBytesParam(params["msg_hash"], "msg_hash")
-	if err != nil || len(hash) != 32 {
-		return pp, fmt.Errorf("%s: msg_hash must be 32 bytes", name)
+	if err != nil {
+		return pp, fmt.Errorf("%s: %w", name, err)
+	}
+	if len(hash) != 32 {
+		return pp, fmt.Errorf("%s: msg_hash must be 32 bytes (got %d)", name, len(hash))
 	}
 	pp.msgHash = common.BytesToHash(hash)
 	v, err := ParseUint64Param(params["v"], "v")
-	if err != nil || (v != 27 && v != 28) {
-		return pp, fmt.Errorf("%s: v must be 27 or 28", name)
+	if err != nil {
+		return pp, fmt.Errorf("%s: %w", name, err)
+	}
+	if v != 27 && v != 28 {
+		return pp, fmt.Errorf("%s: v must be 27 or 28 (got %d)", name, v)
 	}
 	pp.v = byte(v - 27)
 	r, err := ParseHexBytesParam(params["r"], "r")
-	if err != nil || len(r) != 32 {
-		return pp, fmt.Errorf("%s: r must be 32 bytes", name)
+	if err != nil {
+		return pp, fmt.Errorf("%s: %w", name, err)
+	}
+	if len(r) != 32 {
+		return pp, fmt.Errorf("%s: r must be 32 bytes (got %d)", name, len(r))
 	}
 	pp.r = r
 	startS, err := ParseUint64Param(params["start_s"], "start_s")
-	if err != nil || startS == 0 {
+	if err != nil {
+		return pp, fmt.Errorf("%s: %w", name, err)
+	}
+	if startS == 0 {
 		return pp, fmt.Errorf("%s: start_s must be a positive integer", name)
 	}
 	pp.startS = new(big.Int).SetUint64(startS)
 	count, err := ParseUint64Param(params["count"], "count")
-	if err != nil || count == 0 || count > practicalFanoutLimit {
-		return pp, fmt.Errorf("%s: count must be in [1, 2^32]", name)
+	if err != nil {
+		return pp, fmt.Errorf("%s: %w", name, err)
+	}
+	if count == 0 || count > practicalFanoutLimit {
+		return pp, fmt.Errorf("%s: count must be in [1, 2^32] (got %d)", name, count)
 	}
 	pp.count = count
 
@@ -104,9 +119,12 @@ func parseSequentialRecoveredAccountsParams(params map[string]any) (sequentialRe
 		return pp, fmt.Errorf("%s: set at most one of `code` or `code_pattern`", name)
 	case hasPattern:
 		patternName, ok := pattern.(string)
-		if !ok || !IsKnownCodePattern(patternName) {
-			return pp, fmt.Errorf("%s: unknown code_pattern %v (known: %s)",
-				name, pattern, strings.Join(knownCodePatterns, ", "))
+		if !ok {
+			return pp, fmt.Errorf("%s: code_pattern must be a string (got %T)", name, pattern)
+		}
+		if !IsKnownCodePattern(patternName) {
+			return pp, fmt.Errorf("%s: unknown code_pattern %q (known: %s)",
+				name, patternName, strings.Join(knownCodePatterns, ", "))
 		}
 		codeSize, err := parseCodePatternCodeSize(params, patternName)
 		if err != nil {
@@ -115,8 +133,11 @@ func parseSequentialRecoveredAccountsParams(params map[string]any) (sequentialRe
 		pp.patternName, pp.codeSize = patternName, codeSize
 	case hasCode:
 		code, err := ParseHexBytesParam(params["code"], "code")
-		if err != nil || len(code) == 0 {
-			return pp, fmt.Errorf("%s: code must be non-empty hex", name)
+		if err != nil {
+			return pp, fmt.Errorf("%s: %w", name, err)
+		}
+		if len(code) == 0 {
+			return pp, fmt.Errorf("%s: code must be non-empty (omit it for accounts without code)", name)
 		}
 		pp.code = code
 	}
