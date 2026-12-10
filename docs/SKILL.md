@@ -52,6 +52,7 @@ The fixture is organised into labelled sections; each one pins a feature cluster
 | `23-29. PR 76 repricing-benchmark templates` | 23-29 | `storage_pattern`, `create2_factory`, `create2_deploys` (literal and fixed `code_pattern`), `create_preimage_deploys`, `sequential_eoas`, `sequential_pkey_eoas` |
 | `30-33. Size-adjustable code patterns` | 30-33 | `code_size:` on `unique_jumpdest` / `max_same` / `max_diff`, including the EIP-7954 64 KiB limit, and on `sequential_pkey_delegations` |
 | `34-35. Keyed accounts with code` | 34-35 | `sequential_pkey_code` with a literal `0xEF` code no transaction could deploy, and with the `max_same` `code_pattern` |
+| `36-37. Keyless accounts at recovered addresses` | 36-37 | `sequential_recovered_accounts` as funded EOAs and holding a literal `0xEF` code |
 
 ### Intent → entity-# index
 
@@ -80,6 +81,7 @@ The fixture is organised into labelled sections; each one pins a feature cluster
 | A 64 KiB (EIP-7954) contract runtime | 31 | Size-adjustable code patterns |
 | EIP-7702 authorities delegating to planted contracts | 33 | Size-adjustable code patterns |
 | Accounts holding code under known private keys | 34, 35 | Keyed accounts with code |
+| Accounts nobody holds the key to, at addresses a signature recovers to | 36, 37 | Keyless accounts at recovered addresses |
 
 ### How to adapt the fixture to a new spec
 

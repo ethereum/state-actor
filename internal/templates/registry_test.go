@@ -16,6 +16,7 @@ func TestRegistryHasExpectedTemplates(t *testing.T) {
 		"sequential_pkey_code",
 		"sequential_pkey_delegations",
 		"sequential_pkey_eoas",
+		"sequential_recovered_accounts",
 		"storage_pattern",
 	} // sorted
 	got := Names()
@@ -33,7 +34,7 @@ func TestLookupHit(t *testing.T) {
 	for _, name := range []string{
 		"create2_deploys", "create2_factory", "create_preimage_deploys",
 		"eoa", "erc20", "raw",
-		"sequential_eoas", "sequential_pkey_code", "sequential_pkey_delegations", "sequential_pkey_eoas", "storage_pattern",
+		"sequential_eoas", "sequential_pkey_code", "sequential_pkey_delegations", "sequential_pkey_eoas", "sequential_recovered_accounts", "storage_pattern",
 	} {
 		if _, ok := Lookup(name); !ok {
 			t.Errorf("Lookup(%q) = false, want true", name)
