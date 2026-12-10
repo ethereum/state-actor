@@ -3,10 +3,8 @@ package templates
 import (
 	"fmt"
 	"math/big"
-	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/holiman/uint256"
 
@@ -26,7 +24,7 @@ func init() {
 // Each account holds the literal `code:` or the runtime of a
 // `code_pattern:`, or no code at all, which plants a funded EOA. Backs the
 // execution-specs EIP-8151 ecrecover benchmarks, which step `s` by one per
-// call and so recover these accounts in order without call data.
+// call instead of passing a signature per call.
 type sequentialRecoveredAccountsTemplate struct{}
 
 // TemplateNameSequentialRecoveredAccounts is the registry key.
@@ -47,15 +45,13 @@ func (sequentialRecoveredAccountsTemplate) HonoredEntityFields() EntityFieldSet 
 }
 
 type sequentialRecoveredAccountsParams struct {
-	msgHash     common.Hash
-	v           byte // recovery id, 0 or 1
-	r           []byte
-	startS      *big.Int
-	count       uint64
-	balance     *uint256.Int
-	code        []byte
-	patternName string
-	codeSize    uint64
+	msgHash common.Hash
+	v       byte // recovery id, 0 or 1
+	r       []byte
+	startS  *big.Int
+	count   uint64
+	balance *uint256.Int
+	code    plantedCode
 }
 
 func parseSequentialRecoveredAccountsParams(params map[string]any) (sequentialRecoveredAccountsParams, error) {
@@ -112,42 +108,15 @@ func parseSequentialRecoveredAccountsParams(params map[string]any) (sequentialRe
 	}
 	pp.count = count
 
-	_, hasCode := params["code"]
-	pattern, hasPattern := params["code_pattern"]
-	switch {
-	case hasCode && hasPattern:
-		return pp, fmt.Errorf("%s: set at most one of `code` or `code_pattern`", name)
-	case hasPattern:
-		patternName, ok := pattern.(string)
-		if !ok {
-			return pp, fmt.Errorf("%s: code_pattern must be a string (got %T)", name, pattern)
-		}
-		if !IsKnownCodePattern(patternName) {
-			return pp, fmt.Errorf("%s: unknown code_pattern %q (known: %s)",
-				name, patternName, strings.Join(knownCodePatterns, ", "))
-		}
-		codeSize, err := parseCodePatternCodeSize(params, patternName)
-		if err != nil {
-			return pp, fmt.Errorf("%s: %w", name, err)
-		}
-		pp.patternName, pp.codeSize = patternName, codeSize
-	case hasCode:
-		code, err := ParseHexBytesParam(params["code"], "code")
-		if err != nil {
-			return pp, fmt.Errorf("%s: %w", name, err)
-		}
-		if len(code) == 0 {
-			return pp, fmt.Errorf("%s: code must be non-empty (omit it for accounts without code)", name)
-		}
-		pp.code = code
+	code, err := parsePlantedCode(params)
+	if err != nil {
+		return pp, fmt.Errorf("%s: %w", name, err)
 	}
-	if _, has := params["code_size"]; has && !hasPattern {
-		return pp, fmt.Errorf("%s: `code_size` is only valid together with `code_pattern:`", name)
-	}
+	pp.code = code
 
 	// An account without code must hold a balance to survive EIP-161.
 	pp.balance = uint256.NewInt(0)
-	if pp.code == nil && pp.patternName == "" {
+	if code.isEmpty() {
 		pp.balance = uint256.NewInt(1)
 	}
 	if v, has := params["balance"]; has {
@@ -155,7 +124,7 @@ func parseSequentialRecoveredAccountsParams(params map[string]any) (sequentialRe
 		if err != nil {
 			return pp, fmt.Errorf("%s: %w", name, err)
 		}
-		if b.IsZero() && pp.code == nil && pp.patternName == "" {
+		if b.IsZero() && code.isEmpty() {
 			return pp, fmt.Errorf("%s: an account without code needs a balance > 0", name)
 		}
 		pp.balance = b
@@ -174,20 +143,13 @@ func (sequentialRecoveredAccountsTemplate) Expand(ctx Context, e spec.Entity) ([
 	if err != nil {
 		return nil, err
 	}
-	var build func(common.Address) []byte
-	if pp.patternName != "" {
-		if build, err = codePatternRuntimeBuilder(pp.patternName, pp.codeSize); err != nil {
-			return nil, fmt.Errorf("%s: %w", name, err)
-		}
+	account, err := pp.code.accountMaker()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
-	literalHash := types.EmptyCodeHash
-	if pp.code != nil {
-		literalHash = crypto.Keccak256Hash(pp.code)
-	}
-
 	out := make([]PreAllocEntity, 0, pp.count)
 	s := new(big.Int).Set(pp.startS)
-	seen := make(map[common.Address]struct{}, pp.count)
+	one := big.NewInt(1)
 	sig := make([]byte, 65)
 	copy(sig[:32], pp.r)
 	sig[64] = pp.v
@@ -197,32 +159,8 @@ func (sequentialRecoveredAccountsTemplate) Expand(ctx Context, e spec.Entity) ([
 		if err != nil {
 			return nil, fmt.Errorf("%s: signature #%d does not recover: %w", name, i, err)
 		}
-		addr := crypto.PubkeyToAddress(*pub)
-		if _, dup := seen[addr]; dup {
-			return nil, fmt.Errorf("%s: duplicate address %s at #%d", name, addr.Hex(), i)
-		}
-		seen[addr] = struct{}{}
-
-		code, lazy, codeHash := pp.code, (*LazyCode)(nil), literalHash
-		if build != nil {
-			code, lazy, codeHash = codePatternCode(build, pp.patternName, pp.codeSize, addr)
-		}
-		var nonce uint64
-		if code != nil || lazy != nil {
-			nonce = 1
-		}
-		out = append(out, PreAllocEntity{
-			Address: addr,
-			Account: &types.StateAccount{
-				Nonce:    nonce,
-				Balance:  new(uint256.Int).Set(pp.balance),
-				Root:     types.EmptyRootHash,
-				CodeHash: codeHash.Bytes(),
-			},
-			Code:     code,
-			LazyCode: lazy,
-		})
-		s.Add(s, big.NewInt(1))
+		out = append(out, account(crypto.PubkeyToAddress(*pub), pp.balance))
+		s.Add(s, one)
 	}
 	return out, nil
 }
