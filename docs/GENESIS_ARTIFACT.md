@@ -357,8 +357,8 @@ artifact valid when it passes all of them. It SHOULD report the check, the file 
 finds; when an artifact has several violations, a reader MAY report any of them. A failure of the reader itself, such
 as no disk space, is not a verdict on the artifact. Neither is a limit of the reader: when it cannot import a valid
 artifact, for example one with Amsterdam active at block 0 on a client without Amsterdam, the artifact stays valid.
-A reader MAY parse data files before it has the manifest or the whole of each file; it judges the artifact only after
-every check has run.
+A reader MAY parse data files before it has the manifest or the whole of each file; it judges the artifact valid only
+after every check has passed.
 
 1. Directory and manifest: the directory entries (section 4); the JSON rules (section 8.3); the members (section
    8.2); the config (section 8.4); `configDigest` (section 8.5); the header members, widths and fixed values (section
@@ -367,8 +367,9 @@ every check has run.
    fit `B`, in this order so that nothing overflows. For a part: `accountCount ≤ (B − 32) / 25`, then
    `partSlotCount ≤ (B − 32 − 25·accountCount) / 34`. For the code file: `codeCount ≤ (B − 32) / 35`, then
    `codeBytes ≤ B − 32 − 34·codeCount`. A reader that holds a whole data file reads its trailer first. A reader that
-   streams a data file holds back the last 20 bytes it has received; at the end of the stream they are the trailer,
-   `B` is the number of bytes received, and the reader runs these bounds then.
+   streams a data file holds back the last 20 bytes it has received. At the end of the stream, a data file of fewer
+   than 32 bytes is invalid; otherwise the last 20 bytes are the trailer, `B` is the number of bytes received, and the
+   reader runs these bounds then.
 3. Entries: the canonical form (section 6), the part nibble of each account, a known `kind`, the `codeSize` and
    `codeLen` ranges, and no entry cut off before the trailer. A reader that holds the whole data file also checks
    these bounds before it allocates memory for an entry, with `rem` the bytes left before the trailer:
