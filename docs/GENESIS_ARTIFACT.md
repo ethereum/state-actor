@@ -357,6 +357,8 @@ artifact valid when it passes all of them. It SHOULD report the check, the file 
 finds; when an artifact has several violations, a reader MAY report any of them. A failure of the reader itself, such
 as no disk space, is not a verdict on the artifact. Neither is a limit of the reader: when it cannot import a valid
 artifact, for example one with Amsterdam active at block 0 on a client without Amsterdam, the artifact stays valid.
+A reader MAY parse data files before it has the manifest or the whole of each file; it judges the artifact only after
+every check has run.
 
 1. Directory and manifest: the directory entries (section 4); the JSON rules (section 8.3); the members (section
    8.2); the config (section 8.4); `configDigest` (section 8.5); the header members, widths and fixed values (section
@@ -364,18 +366,23 @@ artifact, for example one with Amsterdam active at block 0 on a client without A
 2. Framing of each data file: `magic`, the manifest's `version`, and `hashFn` `0x0001` in all 17; trailer counts that
    fit `B`, in this order so that nothing overflows. For a part: `accountCount ≤ (B − 32) / 25`, then
    `partSlotCount ≤ (B − 32 − 25·accountCount) / 34`. For the code file: `codeCount ≤ (B − 32) / 35`, then
-   `codeBytes ≤ B − 32 − 34·codeCount`. A reader that streams a data file it does not hold whole takes `B` from the
-   manifest, reads the entries up to offset `B − 20`, and runs these bounds when it reaches the trailer.
-3. Entries, while streaming: the canonical form (section 6), the part nibble of each account, a known `kind`, the
-   `codeSize` and `codeLen` ranges, and no entry cut off before the trailer. Let `rem` be the bytes left before the
-   trailer.
-   - In a part, after it reads an account's `slotCount` and before it allocates memory for the account, with
-     `accLeft` the accounts after this one and `slotsLeft` the trailer's `partSlotCount` minus the slots already read
-     (or, in a stream, no bound until the trailer): `slotCount ≤ slotsLeft`; then `accLeft ≤ rem / 25` and
-     `rem ← rem − 25·accLeft`; then `slotCount ≤ rem / 34`.
-   - In the code file, after it reads an entry's `codeLen`, with `codesLeft` the entries after this one:
-     `codeLen ≤ rem`, then `rem ← rem − codeLen`, then `codesLeft ≤ rem / 35`.
-4. End of each data file: the trailer counts equal the entries read; `crc` and the digest match.
+   `codeBytes ≤ B − 32 − 34·codeCount`. A reader that holds a whole data file reads its trailer first. A reader that
+   streams a data file holds back the last 20 bytes it has received; at the end of the stream they are the trailer,
+   `B` is the number of bytes received, and the reader runs these bounds then.
+3. Entries: the canonical form (section 6), the part nibble of each account, a known `kind`, the `codeSize` and
+   `codeLen` ranges, and no entry cut off before the trailer. A reader that holds the whole data file also checks
+   these bounds before it allocates memory for an entry, with `rem` the bytes left before the trailer:
+   - in a part, after an account's `slotCount`, with `accLeft` the accounts after this one and `slotsLeft` the
+     trailer's `partSlotCount` minus the slots already read: `slotCount ≤ slotsLeft`; then `accLeft ≤ rem / 25` and
+     `rem ← rem − 25·accLeft`; then `slotCount ≤ rem / 34`;
+   - in the code file, after an entry's `codeLen`, with `codesLeft` the entries after this one: `codeLen ≤ rem`, then
+     `rem ← rem − codeLen`, then `codesLeft ≤ rem / 35`.
+
+   A reader that streams a data file runs these bounds at the trailer, as part of check 4. While it streams, the
+   `codeSize` and `codeLen` limit of 2^24 bounds each code allocation, and it reads slots without memory that grows
+   with `slotCount`.
+4. End of each data file: the trailer counts equal the entries read; `crc` and the digest match; for a streamed data
+   file, the bounds of checks 2 and 3, and its size against its `bytes` once the manifest is read.
 5. References: rule 8 of section 6, over the 16 parts and the code file.
 6. When `header.stateRoot` is not the zero hash: the state root the reader computes (section 7) equals it.
 7. The block-0 hash (section 8.6) equals `header.hash` when it is present.
@@ -402,6 +409,8 @@ artifact, for example one with Amsterdam active at block 0 on a client without A
 - For a valid unanchored artifact, the reader reports the state root, the block-0 hash and the `configDigest` it
   computed, and that the artifact is unanchored.
 - A reader MAY require an anchor. It then refuses to import an unanchored artifact; the artifact stays valid.
+- Results that people share, such as a published benchmark or a cross-client comparison, SHOULD use anchored
+  artifacts only.
 - An anchor proves that the artifact is the state that the anchor names. It does not prove that the state is the
   workload a user intended.
 
@@ -449,9 +458,9 @@ version-1 reader judges every other version invalid.
 - **codeSize in the reference.** A reader knows each account's code size without the code file, and the reference
   check catches a mismatch between the two.
 - **Counts and crc in a trailer.** A producer writes each data file in one pass, so a data file can go to a pipe, a
-  compressor or an upload while it is generated, and an import can start before generation ends. A reader holding
-  the whole file reads the trailer first and keeps every early bound; a stream reader learns the counts last, and the
-  `codeSize` and `codeLen` limits and slot streaming still bound its memory.
+  compressor or an upload while it is generated, and a reader can parse it as it arrives, before the manifest
+  exists. A reader holding the whole file reads the trailer first and keeps every early bound; a stream reader
+  learns the counts last, and the `codeSize` and `codeLen` limits and slot streaming still bound its memory.
 - **hashFn in each data file header.** The order, the part split and the digests all depend on it.
 - **`trie` names a hash.** The records are commitment-neutral; `trie` says which root `stateRoot` is. Version 1
   admits MPT only: the binary-tree proposals (EIP-7864, EIP-8297) are drafts, and their layouts hold less than a
