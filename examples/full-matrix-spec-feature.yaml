@@ -436,3 +436,26 @@ entities:
       count: 2
       code_pattern: max_same
       code_size: 0x100
+
+  # 36-37. sequential_recovered_accounts: accounts at the addresses that
+  # (msg_hash, v, r, start_s + i) recover to, one set as funded EOAs and one
+  # holding a 0xEF-prefixed code.
+  - kind: contract
+    template: sequential_recovered_accounts
+    name: ci-recovered-eoas
+    parameters:
+      msg_hash: "0xacd9ebb616bdc91f339e8b31bb2330bd46172fb7a449418e42cced1ff1dcff82"
+      v: 27
+      r: "0x6fac49a79f4e19a90624d778da7abdcf5833b3f6363a941fd8edf7622cb70432"
+      start_s: 1
+      count: 2
+  - kind: contract
+    template: sequential_recovered_accounts
+    name: ci-recovered-code
+    parameters:
+      msg_hash: "0x1771a2e475ced232cf2b19ec853f8ec7eb1107f0358be364be03dd252c4d73e1"
+      v: 28
+      r: "0x14b569641f679a98fd1fcff95ae86c51e5400a98152368dae8ea5ece5866958a"
+      start_s: 1
+      count: 2
+      code: "0xef01015b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b"
