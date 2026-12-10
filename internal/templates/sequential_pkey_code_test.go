@@ -128,7 +128,7 @@ func TestSequentialPkeyCodeValidation(t *testing.T) {
 		{"missing code", map[string]any{"start_pkey": pkey, "count": 1}, "missing code"},
 		{"code and pattern", map[string]any{
 			"start_pkey": pkey, "count": 1, "code": "0x5b", "code_pattern": CodePatternMaxSame,
-		}, "exactly one"},
+		}, "at most one"},
 		{"empty code", map[string]any{"start_pkey": pkey, "count": 1, "code": "0x"}, "non-empty"},
 		{"code_size without pattern", map[string]any{
 			"start_pkey": pkey, "count": 1, "code": "0x5b", "code_size": 32,
