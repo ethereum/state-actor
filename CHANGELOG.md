@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Added
+- **`sequential_recovered_accounts` template.** One entity plants `count`
+  accounts at the addresses that the signatures `(msg_hash, v, r,
+  start_s + i)` recover to, so nobody holds their keys (Nick's method).
+  Each holds a literal `code:`, a `code_pattern:` or no code. Backs the
+  execution-specs keyless EIP-8151 ecrecover benchmark, which steps `s` by
+  one per call instead of passing signatures as call data.
 - **`sequential_pkey_code` template.** One entity plants `count` accounts
   that hold the same code under sequential private keys, from a literal
   `code:` or a `code_pattern:`. The code is written straight into state,
