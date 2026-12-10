@@ -5,7 +5,7 @@
 | Format version | 1 |
 | Status | Draft |
 | Date | 2026-12-09 |
-| Reference state generator | state-actor `a643f25` |
+| Reference state generator | state-actor `cf9e682` |
 
 ## 1. Abstract
 
@@ -30,7 +30,8 @@ flowchart LR
 
 ## 3. Conventions and terms
 
-- Sections 3 to 13 are normative. Sections 1, 2, 14, 15, 16 and Appendix A are informative.
+- Sections 3 to 13 are normative. Sections 1, 2, 14, 15, 16 and Appendix A are informative. Section 17 lists the
+  documents that both kinds refer to.
 - The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RFC 2119 and RFC 8174 when, and only
   when, they appear in capitals.
 - Fixed-width integers are unsigned and big-endian.
@@ -58,9 +59,9 @@ manifest.json
 state.0.bin … state.f.bin
 ```
 
-- The artifact directory MUST hold exactly these 17 entries and nothing else. Each entry MUST be a regular file; a
-  symbolic link is invalid. A part name carries one lowercase hex digit `n`, `0` to `f`. Files that describe or test an
-  artifact, such as expected values, stay outside its directory.
+- The artifact directory MUST hold these 17 entries. Each of them MUST be a regular file; a symbolic link is invalid.
+  A part name carries one lowercase hex digit `n`, `0` to `f`. Any other entry in the directory is not part of the
+  artifact, and a reader ignores it.
 - Part `n` MUST hold exactly the accounts whose `hashFn(address)` has `n` as its high nibble (first byte >> 4).
 - A producer MUST write all 16 parts. A part with no account is a 32-byte header only.
 
@@ -70,7 +71,7 @@ state.0.bin … state.f.bin
 
 ```text
 part          = header | entry * accountCount
-header        = magic[8] | version[2] | hashFn[2] | crc[4] | accountCount[8] | slotCount[8]
+header        = magic[8] | version[2] | hashFn[2] | crc[4] | accountCount[8] | partSlotCount[8]
 entry         = accountRecord | slotRecord * accountRecord.slotCount
 accountRecord = address[20] | nonce:uint | balance:uint | slotCount:uint | codeLen:uint | code[codeLen]
 slotRecord    = slot[32] | value:uint
@@ -84,7 +85,7 @@ uint          = len[1] | bytes[len]
 | 10 | 2 | `hashFn` | `0x0001` = keccak256; every other value is reserved |
 | 12 | 4 | `crc` | CRC-32C (section 5.3) |
 | 16 | 8 | `accountCount` | the number of accountRecords in the part |
-| 24 | 8 | `slotCount` | the number of slotRecords in the part |
+| 24 | 8 | `partSlotCount` | the number of slotRecords in the part |
 
 | record field | encoding | meaning |
 |---|---|---|
@@ -96,19 +97,6 @@ uint          = len[1] | bytes[len]
 | `code` | `codeLen` bytes | the full bytecode |
 | `slot` | 32 bytes | the storage key |
 | `value` | uint, at most 32 bytes, not zero | the storage value |
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 300}}}%%
-flowchart LR
-  H["header, 32 bytes<br/>@0 magic 8<br/>@8 version 2<br/>@10 hashFn 2<br/>@12 crc 4<br/>@16 accountCount 8<br/>@24 slotCount 8"] --> A1
-  subgraph E1["entry, ascending hashFn(address)"]
-    direction LR
-    A1["accountRecord<br/>address 20 · nonce uint · balance uint<br/>slotCount uint · codeLen uint · code"] --> S1["slotRecord<br/>slot 32 · value uint"]
-    S1 --> SN["… slotCount slotRecords,<br/>ascending hashFn(slot)"]
-  end
-  E1 --> EN["… accountCount entries"]
-  EN --> END["end of file<br/>no padding, no trailer"]
-```
 
 ### 5.2 uint
 
@@ -158,7 +146,7 @@ size limit of section 8.2 has exactly one encoding as 16 parts.
 
 The state root is the root of the Ethereum Merkle Patricia Trie, built from the records as this section says. RLP,
 hex-prefix encoding and the trie are those of the Ethereum Yellow Paper, Appendices B, C and D. go-ethereum's
-`trie.StackTrie` (`trie/stacktrie.go` at `fc2029c3c4`) computes the same roots and serves as the reference
+`trie.StackTrie` (`trie/stacktrie.go` at `3ffef733ca`) computes the same roots and serves as the reference
 implementation. The state root does not depend on `trie` or on `hashFn`.
 
 - The storage trie of an account maps `keccak256(slot)` to `RLP(v)`, for each of its slotRecords. `v` is the value
@@ -193,7 +181,7 @@ implementation. The state root does not depend on `trie` or on `hashFn`.
     "withdrawalsRoot": "0x56e8…b421", "blobGasUsed": "0x0", "excessBlobGas": "0x0",
     "parentBeaconBlockRoot": "0x0000…0000", "requestsHash": "0xe3b0…b855", "hash": "0x…"
   },
-  "parts": [ { "file": "state.0.bin", "bytes": 32, "digest": "0xc5d2…a470" }, "… 15 more …" ],
+  "parts": [ { "bytes": 32, "digest": "0xc5d2…a470" }, "… 15 more …" ],
   "generator": { "name": "state-actor", "version": "…", "seed": 1, "args": [] }
 }
 ```
@@ -210,7 +198,7 @@ The top-level object has exactly these members:
 | `config` | yes | the chain config (section 8.4) |
 | `configDigest` | yes | data, 32 bytes: keccak256 of the canonical encoding of `config` (section 8.5) |
 | `header` | yes | the block-0 header (section 8.6) |
-| `parts` | yes | an array of exactly 16 objects, for `state.0.bin` to `state.f.bin` in that order. Each object has exactly the members `file` (string: the part name), `bytes` (integer from 32 to 2^63 − 1: the file size) and `digest` (data, 32 bytes: the part digest) |
+| `parts` | yes | an array of exactly 16 objects, for `state.0.bin` to `state.f.bin` in that order. Each object has exactly the members `bytes` (integer from 32 to 2^63 − 1: the file size) and `digest` (data, 32 bytes: the part digest) |
 | `generator` | no | an object for provenance. A reader MUST NOT use its contents for any check other than the JSON rules |
 
 ### 8.3 JSON rules
@@ -243,7 +231,8 @@ merged at genesis with Prague active at block 0. A member not in this table make
 - The optional fork times, when present, MUST NOT decrease in the table order: `osakaTime` ≤ `bpo1Time` ≤ `bpo2Time`
   ≤ `amsterdamTime` ≤ `bpo3Time` ≤ `bpo4Time` ≤ `bpo5Time`. Each of them except `osakaTime` requires `osakaTime`.
 - Each `blobSchedule` entry has exactly the members `target`, `max` and `baseFeeUpdateFraction`, all integers, with
-  1 ≤ `target` ≤ `max` ≤ 65,535 and 1 ≤ `baseFeeUpdateFraction` ≤ 2^64 − 1.
+  1 ≤ `target` ≤ `max` ≤ 2^32 − 1 (the bound that `compute_fork_digest` of EIP-7892 puts on `max`) and
+  1 ≤ `baseFeeUpdateFraction` ≤ 2^64 − 1.
 - At a given time, the blob parameters in force are those of the last entry, in the order `cancun`, `prague`, `bpo1`
   to `bpo5`, whose fork is active. Osaka and Amsterdam have no entry of their own.
 - The commitment at block 0 is MPT, whatever `trie` says. Version 1 has no config member that selects another one.
@@ -312,20 +301,21 @@ is required.
 
 ## 9. Reader checks
 
-A reader MUST refuse an artifact that fails any of these checks, and MUST accept an artifact that passes all of them.
-It SHOULD report the check, the file and the byte offset of a violation it finds; when an artifact has several
-violations, a reader MAY report any of them. A failure of the reader itself, such as no disk space, is not a verdict
-on the artifact.
+A reader MUST judge an artifact invalid, and MUST NOT import it, when it fails any of these checks. It MUST judge the
+artifact valid when it passes all of them. It SHOULD report the check, the file and the byte offset of a violation it
+finds; when an artifact has several violations, a reader MAY report any of them. A failure of the reader itself, such
+as no disk space, is not a verdict on the artifact. Neither is a limit of the reader: when it cannot import a valid
+artifact, for example one with Amsterdam active at block 0 on a client without Amsterdam, the artifact stays valid.
 
 1. Directory and manifest: the directory entries (section 4); the JSON rules (section 8.3); the members (section
    8.2); the config (section 8.4); `configDigest` (section 8.5); the header members, widths and fixed values (section
    8.6). Each part file's size equals its `bytes`.
 2. Part headers: `magic`, the manifest's `version`, `hashFn` `0x0001` in all 16, and counts that fit the file, in this
-   order: `accountCount ≤ (bytes − 32) / 25`, then `slotCount ≤ (bytes − 32 − 25·accountCount) / 34`.
+   order: `accountCount ≤ (bytes − 32) / 25`, then `partSlotCount ≤ (bytes − 32 − 25·accountCount) / 34`.
 3. Records, while streaming: the canonical form (section 6), the part nibble of each account, `codeLen ≤ 2^24`, and
    no record cut off by the end of the file. After it reads an account's `codeLen` and before it allocates memory for
    the account, the reader checks, with `rem` the bytes left in the part, `accLeft` the accounts after this one and
-   `slotsLeft` the header's `slotCount` minus the slots already read:
+   `slotsLeft` the header's `partSlotCount` minus the slots already read:
    1. `slotCount ≤ slotsLeft`;
    2. `codeLen ≤ rem`, then `rem ← rem − codeLen`;
    3. `accLeft ≤ rem / 25`, then `rem ← rem − 25·accLeft`;
@@ -334,28 +324,6 @@ on the artifact.
 5. When `trie` is `"mpt"`: the state root the reader computes (section 7) equals `header.stateRoot`.
 6. The block-0 hash (section 8.6) equals `header.hash` when it is present.
 7. The expected values the reader was given (section 10) equal the computed ones.
-
-```mermaid
-stateDiagram-v2
-  direction LR
-  [*] --> Manifest
-  Manifest --> Parts: check 1
-  Parts --> Records: check 2
-  Records --> PartEnd: check 3
-  PartEnd --> Root: check 4, all 16 parts
-  Root --> Block0: check 5, or trie none
-  Block0 --> Expected: check 6
-  Expected --> Valid: check 7
-  Valid --> [*]
-  Manifest --> Invalid: entries, JSON, members, config, digest, header, sizes
-  Parts --> Invalid: magic, version, hashFn, counts
-  Records --> Invalid: canonical form, nibble, code length, bounds, cut-off record
-  PartEnd --> Invalid: trailing byte, crc, digest, counts
-  Root --> Invalid: root differs
-  Block0 --> Invalid: hash differs
-  Expected --> Invalid: expected value differs
-  Invalid --> [*]
-```
 
 ## 10. Anchoring and trust
 
@@ -378,10 +346,9 @@ stateDiagram-v2
 | block hash and `configDigest`, both equal | `"none"` | absent | valid | unanchored |
 | one or none, each given value equal | any | any | valid | unanchored |
 
-- For a valid unanchored artifact, the reader MUST print the state root, the block-0 hash and the `configDigest` it
-  computed, and MUST label the result unanchored.
-- A reader SHOULD offer a mode that requires an anchor. In that mode the reader refuses to import an unanchored
-  artifact; the artifact stays valid.
+- For a valid unanchored artifact, the reader reports the state root, the block-0 hash and the `configDigest` it
+  computed, and that the artifact is unanchored.
+- A reader MAY require an anchor. It then refuses to import an unanchored artifact; the artifact stays valid.
 - Results that people share, such as a published benchmark or a cross-client comparison, SHOULD use anchored
   artifacts only.
 - An anchor proves that the artifact is the state that the anchor names. It does not prove that the state is the
@@ -389,7 +356,7 @@ stateDiagram-v2
 
 ## 11. Producing an artifact with state-actor
 
-This section is normative for state-actor as a producer. Identifiers refer to state-actor `a643f25`; Appendix A
+This section is normative for state-actor as a producer. Identifiers refer to state-actor `cf9e682`; Appendix A
 lists their locations.
 
 ### 11.1 Input
@@ -436,8 +403,9 @@ refuse a giant whose address equals another account's, and two accepted draws wi
 4. The producer MUST refuse an empty account, a `codeLen` above 2^24, and two addresses, or two slots of one account,
    with the same keccak256 value.
 5. Config: the producer writes `config` from `Config.Genesis.Config` with the members of section 8.4 only: each
-   required member, each optional fork time whose source value is set, `depositContractAddress` with its source value
-   in lowercase, and the `blobSchedule` entries the table requires. Arrow Glacier, Gray Glacier and Merge Netsplit
+   required member, each optional fork time whose source value is set, `depositContractAddress` as the address at
+   which the producer plants the deposit contract (`syscontracts.DepositContractAddress`, in lowercase; the source
+   config holds the zero address), and the `blobSchedule` entries the table requires. Arrow Glacier, Gray Glacier and Merge Netsplit
    at block 0 have no effect on a chain merged at genesis and are left out. The producer MUST refuse a source config
    with any other setting, such as an EIP-170 override, Bogota, a binary-trie time, a DAO fork, Ethash or Clique, and
    a source config that fails section 8.4.
@@ -453,12 +421,12 @@ refuse a giant whose address equals another account's, and two accepted draws wi
 ### 11.4 Acceptance
 
 - For `GoldenStateRootCfg`, with the system contracts that `AssertGoldenStateRoot` adds, the state root MUST be
-  `CanonicalOsakaMPTRoot` = `0x1c88756ab8cd1b68417ccc3b937e083c89434698ac2ea3373303279064580892`. The fixture
-  (section 12) publishes the header, the block-0 hash and the `configDigest` of this artifact.
-- For `GoldenGiantRootCfg`, the producer MUST refuse with an empty-account error that names the address: with
-  `--account-model=mainnet`, the storage-less EOA class draws a nonce of length 0 and a balance of length 0 together,
-  and at seed 12345 such accounts occur. The client writers write these accounts, so `GoldenGiantRoot` is not the
-  root of a valid artifact.
+  `CanonicalOsakaMPTRoot` = `0x1c88756ab8cd1b68417ccc3b937e083c89434698ac2ea3373303279064580892`.
+- For `GoldenGiantRootCfg`, with the same system contracts, the state root MUST be `GoldenGiantRoot` =
+  `0xc701bc3d3f6f213c1e83610800e1bbe63a52c50d3921b3eb7813da39b88b9343`.
+- Both configurations leave `Config.Genesis` nil, so `genesis.OrDefault` gives Prague. The state root does not depend
+  on the fork; the header, block-0 hash and `configDigest` that the fixture (section 12) publishes for these cases
+  are those of the fork the fixture sets.
 
 ## 12. Conformance fixture
 
@@ -477,8 +445,8 @@ and the keccak256 of its exact archive bytes. It holds:
   example: a reserved `trie`; an unknown `hashFn`; two non-empty parts swapped; code or slots cut off, with `bytes` set
   to the new size; a non-minimal uint; wrong counts; a wrong crc; a wrong digest; a repeated JSON member; a byte order
   mark; an unknown header or config member; an uppercase hex digit in `config`; a fork time out of order; a missing and
-  an extra Amsterdam member; a non-zero `logsBloom`; an empty account; a `slotCount` over the bound; an extra file and
-  a symbolic link in the directory.
+  an extra Amsterdam member; a non-zero `logsBloom`; an empty account; a `slotCount` over the bound; a symbolic link in
+  the directory.
 - **Anchor cases**, each given as four inputs (the artifact, the expected block hash or none, the expected
   `configDigest` or none, and whether the reader requires an anchor) and three outcomes (artifact valid or invalid,
   anchored or unanchored, imported or refused). The set covers every row of the table in section 10, including a
@@ -490,7 +458,8 @@ and the keccak256 of its exact archive bytes. It holds:
 ## 13. Versioning
 
 A change to the part layout, the canonical form, the state root mapping, the config table, the header table or a
-reader check makes a new `version`. A fork that adds a header member or a config member is such a change. A
+reader check makes a new `version`. A fork that adds a header member or a config member is such a change, and so is a
+fork that changes what an account or a slot holds (EIP-8188, for example, adds a `last_written_block` to both). A
 version-1 reader refuses every other version.
 
 ## 14. Rationale
@@ -542,6 +511,10 @@ version-1 reader refuses every other version.
 | trie data | the claimed `pbtRoot` in the trailer | none in the parts; `trie` and `stateRoot` in the manifest |
 | anchor | the `ANCHOR_BLOCK` header from the node's own chain | an expected block-0 hash and `configDigest`, from outside the producer |
 
+reth's `init-state` command already imports a state dump on the client side: a JSON Lines file of accounts whose
+first line can hold the state root. This format differs in its binary records, keccak order, 16 parts and closed
+config and header.
+
 ## 16. Out of scope
 
 - How a client stores the state, writes block 0 with its body and access list, records its progress, restarts and
@@ -551,14 +524,14 @@ version-1 reader refuses every other version.
 
 ## 17. References
 
-- EIPs (ethereum/EIPs `master` `78597b80`): EIP-161, EIP-170, EIP-2681, EIP-3675, EIP-4788, EIP-6110, EIP-7523,
-  EIP-7685, EIP-7702, EIP-7843, EIP-7864, EIP-7928, EIP-7954, EIP-8297, EIP-8347.
+- EIPs (ethereum/EIPs `master` `2156d431`): EIP-161, EIP-170, EIP-2681, EIP-3675, EIP-4788, EIP-6110, EIP-7523,
+  EIP-7685, EIP-7702, EIP-7840, EIP-7843, EIP-7864, EIP-7892, EIP-7928, EIP-7954, EIP-8188, EIP-8297, EIP-8347.
 - Ethereum Yellow Paper, Appendix B (RLP), Appendix C (hex-prefix encoding) and Appendix D (Merkle Patricia Trie).
 - RFC 2119 and RFC 8174 (key words), RFC 3720 (CRC-32C), RFC 7493 (I-JSON), RFC 8785 (JSON string escaping).
-- go-ethereum `master` `fc2029c3c4`: `trie/stacktrie.go` (reference trie), `core/types/hashes.go` (fixed hash
+- go-ethereum `master` `3ffef733ca`: `trie/stacktrie.go` (reference trie), `core/types/hashes.go` (fixed hash
   values), `params/config.go` (config member names, fork order, blob schedule), `params/protocol_params.go`
   (`MinGasLimit`).
-- state-actor `origin/main` `a643f25` (section 11, Appendix A).
+- state-actor `origin/main` `cf9e682` (section 11, Appendix A).
 
 ## Appendix A. Notes for implementers (informative)
 
@@ -568,10 +541,10 @@ version-1 reader refuses every other version.
   reader checks repeats itself.
 - A producer and a reader can process the 16 parts in parallel.
 - A reader streams slots: one account can hold hundreds of millions of slots.
-- At `a643f25`, state-actor's seven client writers do not share one redraw rule. The geth and Erigon writers draw
+- At `cf9e682`, state-actor's seven client writers do not share one redraw rule. The geth and Erigon writers draw
   again on a foundational address, as section 11.2 requires. The besu, ethrex, Nimbus, Nethermind and reth writers do
   not, so the seven writers agree only when no draw equals a foundational address.
-- state-actor locations at `a643f25`:
+- state-actor locations at `cf9e682`:
 
   | item | location |
   |---|---|
@@ -585,7 +558,6 @@ version-1 reader refuses every other version.
   | fork list and its block-0 settings | `genesis/forks.go:39-75` |
   | giant slots, sorted stream | `internal/autofill/giants.go:73,132` |
   | zero-value drop and keccak sort of spec storage | `internal/streamingtrie/streamingtrie.go:84,106` |
-  | mainnet EOA class tables, zero-length draw | `internal/autofill/mainnet_account_table.go:21-25`, `internal/autofill/account_model.go:65-67,128-138` |
   | header per fork | `internal/genesisheader/header.go:41,111-114` |
   | golden roots and configs | `internal/entitygen/canonical.go:38`, `internal/e2e_testing/golden.go:25-56,63-93` |
   | `--binary-trie` builds EIP-7864 state | `main.go:50` |
