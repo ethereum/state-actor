@@ -239,7 +239,7 @@ func TestGenesisDumpGoldenAmsterdam(t *testing.T) {
 	codeRows := func(rows []cfRow) []cfRow {
 		var out []cfRow
 		for _, r := range rows {
-			if len(r.key) == 33 && r.key[0] == 0x06 {
+			if len(r.key) == 33 && r.key[0] == 0x14 { // contractCode (20)
 				out = append(out, r)
 			}
 		}

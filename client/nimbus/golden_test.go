@@ -115,7 +115,7 @@ func TestNimbusGoldenStateRoot(t *testing.T) {
 	}
 	codeRows := 0
 	for _, r := range all[nimbusinternal.CFKvtGen] {
-		if len(r.key) == 33 && r.key[0] == 0x06 {
+		if len(r.key) == 33 && r.key[0] == 0x14 { // contractCode (20)
 			codeRows++
 			if len(r.value) == 0 {
 				t.Fatalf("empty code row %x", r.key)

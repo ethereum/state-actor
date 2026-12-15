@@ -412,9 +412,9 @@ Today's client adapters:
   RocksDB (`ecdb`: `AriVtx` / `KvtGen` / `KvtSync` / `default`) with the
   Aristo vertex codec, vertex-ID scheme and Kvt keys in `internal/nimbus/`
   (verified byte-for-byte against a dump from nimbus's own genesis path,
-  and structurally by `internal/nimbus.VerifyState`). Pinned to the
-  `v0.4.3` release (Sepolia Amsterdam), which reads the on-disk format
-  that commit `2f0ae87` introduced.
+  and structurally by `internal/nimbus.VerifyState`). Pinned to
+  `statusim/nimbus-eth1:master-61ee072`: code rows use the `contractCode`
+  kind of nimbus-eth1 #5228 (`b0561af6`), which no release reads yet.
   Behind the `cgo_nimbus` build tag.
 
 The Nethermind adapter takes a different route from the others: instead of
