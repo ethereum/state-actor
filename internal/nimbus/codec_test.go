@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"math"
 	"math/rand"
+	"strings"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -356,9 +357,25 @@ func TestKvtKeys(t *testing.T) {
 	if got := KeyFcu(FcuHead); !bytes.Equal(got, mustHex(t, "080000000000000000")) {
 		t.Fatalf("fcu key %x", got)
 	}
-	for kind, key := range map[byte][]byte{0: KeyHeader(h), 2: KeyScore(h), 6: KeyCode(h)} {
+	for kind, key := range map[byte][]byte{0: KeyHeader(h), 2: KeyScore(h), 20: KeyCode(h)} {
 		if len(key) != 33 || key[0] != kind || !bytes.Equal(key[1:], h[:]) {
 			t.Fatalf("kind %d key %x", kind, key)
+		}
+	}
+	// CodeRecord: header ‖ code ‖ LSB-first JUMPDEST bitmap of (len+7)/8 bytes.
+	delegation := "ef0100" + strings.Repeat("ab", 20)
+	for _, tc := range []struct{ code, want string }{
+		{"00", "01" + "00" + "00"},                                                               // no JUMPDEST: the bitmap is still stored
+		{"605b5b", "01" + "605b5b" + "04"},                                                       // PUSH1 data skipped; bit 2, not geth's 0x20
+		{"5f5b", "01" + "5f5b" + "02"},                                                           // PUSH0 carries no data
+		{"5b615b", "01" + "5b615b" + "01"},                                                       // truncated PUSH2 at the end
+		{"00000000000000005b", "01" + "00000000000000005b" + "0001"},                             // offset 8 is byte 1, bit 0
+		{"7f" + strings.Repeat("5b", 33), "01" + "7f" + strings.Repeat("5b", 33) + "0000000002"}, // PUSH32 skips exactly 32
+		{delegation, "00" + delegation},                                                          // EIP-7702 designator: no bitmap
+		{delegation + "5b", "01" + delegation + "5b" + "000080"},                                 // 24 bytes is not a designator
+	} {
+		if got := CodeRecord(mustHex(t, tc.code)); !bytes.Equal(got, mustHex(t, tc.want)) {
+			t.Fatalf("CodeRecord(%s)\n got  %x\n want %s", tc.code, got, tc.want)
 		}
 	}
 	if got := RLPHash(h); len(got) != 33 || got[0] != 0xa0 || !bytes.Equal(got[1:], h[:]) {

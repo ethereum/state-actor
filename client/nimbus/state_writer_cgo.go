@@ -87,7 +87,7 @@ func writeState(
 			return nil
 		}
 		seenCodeHash[codeHash] = struct{}{}
-		if err := codeSink.put(nimbusinternal.KeyCode(codeHash), code); err != nil {
+		if err := codeSink.put(nimbusinternal.KeyCode(codeHash), nimbusinternal.CodeRecord(code)); err != nil {
 			return fmt.Errorf("nimbus: put code: %w", err)
 		}
 		return nil

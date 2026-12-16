@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Changed
+- **`--client=nimbus` writes code in nimbus-eth1's current format.**
+  nimbus-eth1 #5228 (`b0561af62`) moved contract code from key kind 6 (raw
+  code) to kind 20 with a record header, and master migrates every kind-6
+  row at startup, which took minutes on large datadirs. The writer now
+  stores `0x01 ‖ code ‖ jumpdest bitmap`, the record nimbus writes itself,
+  or `0x00 ‖ code` for EIP-7702 delegation designators, so nimbus neither
+  migrates nor recomputes the bitmap. Nimbus before #5228, including every
+  release up to v0.4.5, cannot find code in the new datadirs. The e2e suites
+  move from `statusim/nimbus-eth1:v0.4.3` to `master-61ee072`, and the
+  golden dump is regenerated there.
+
 ### Added
 - **`sequential_recovered_accounts` template.** One entity plants `count`
   accounts at the addresses that the signatures `(msg_hash, v, r,

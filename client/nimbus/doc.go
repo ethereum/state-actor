@@ -55,9 +55,10 @@
 //
 // # Pin
 //
-// The e2e suite boots statusim/nimbus-eth1:v0.4.3. The on-disk format is the
-// one commit 2f0ae87cd ("Storage trie static vids (#4797)") introduced; v0.4.2
-// is the first release that reads it, and v0.4.3 does not change it.
+// The e2e suite boots statusim/nimbus-eth1:master-61ee072. The Aristo format
+// is the one commit 2f0ae87cd ("Storage trie static vids (#4797)", v0.4.2)
+// introduced; code rows use the contractCode kind of b0561af62 (#5228), which
+// no release reads yet.
 // internal/nimbus/doc.go and internal/nimbus/testdata/gen/README.md name the
 // format commit; move them together. Golden tests: TestNimbusGoldenStateRoot
 // (canonical root + internal/nimbus.VerifyState over the written rows),
