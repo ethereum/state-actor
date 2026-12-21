@@ -7,9 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 
 	"github.com/ethereum/state-actor/genesis"
+	"github.com/ethereum/state-actor/internal/genesisheader"
 	"github.com/ethereum/state-actor/internal/rpcprobe"
 )
 
@@ -20,7 +22,7 @@ import (
 // writer, short-circuited override, parser quirk — surfaces here instead
 // of as a confusing boot failure further down the test.
 //
-// Asserts the eight fields that have a corresponding *Genesis field:
+// Asserts the fields that have a corresponding *Genesis field:
 //
 //   - eth_chainId                                   == g.Config.ChainID
 //   - eth_getBlockByNumber("0x0").gasLimit          == g.GasLimit
@@ -30,6 +32,11 @@ import (
 //   - eth_getBlockByNumber("0x0").mixHash           == g.Mixhash       (zero in our pipeline)
 //   - eth_getBlockByNumber("0x0").miner             == g.Coinbase      (zero in our pipeline)
 //   - eth_getBlockByNumber("0x0").difficulty        == g.Difficulty    (0 in our pipeline)
+//   - eth_getBlockByNumber("0x0").baseFeePerGas     == g.BaseFee       (London+; 0 must stay 0)
+//
+// It also asserts the block hash equals genesisheader.Build for g and the
+// reported stateRoot, the header state-actor wrote, so a client that
+// rebuilt the genesis from its sidecar file with a different value fails.
 //
 // All mismatches are reported in one call via t.Errorf so callers see
 // every field's status, not just the first failure.
@@ -98,6 +105,19 @@ func AssertGenesisHeaderMatches(t *testing.T, rpcURL string, g *genesis.Genesis)
 		t.Errorf("block.difficulty %q: %v", block.Difficulty, perr)
 	} else if gotDifficulty.Cmp(wantDifficulty) != 0 {
 		t.Errorf("block.difficulty = %s; want %s", gotDifficulty.String(), wantDifficulty.String())
+	}
+
+	if g.BaseFee != nil {
+		if block.BaseFee == nil {
+			t.Errorf("block.baseFeePerGas missing; want %s", g.BaseFee.ToInt())
+		} else if block.BaseFee.ToInt().Cmp(g.BaseFee.ToInt()) != 0 {
+			t.Errorf("block.baseFeePerGas = %s; want %s", block.BaseFee.ToInt(), g.BaseFee.ToInt())
+		}
+	}
+
+	t.Logf("genesis block: hash %s, baseFeePerGas %v", block.Hash.Hex(), block.BaseFee)
+	if want := genesisheader.Build(g, 0, common.Hash{}, block.StateRoot).Hash(); block.Hash != want {
+		t.Errorf("block.hash = %s; want %s (genesisheader.Build, root %s)", block.Hash.Hex(), want.Hex(), block.StateRoot.Hex())
 	}
 }
 

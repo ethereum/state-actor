@@ -17,6 +17,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethereum/go-ethereum/params"
+
 	"github.com/ethereum/state-actor/client/besu"
 	"github.com/ethereum/state-actor/client/erigon"
 	clientethrex "github.com/ethereum/state-actor/client/ethrex"
@@ -63,6 +66,7 @@ var (
 	gasLimit  = flag.Uint64("gas-limit", 30_000_000, "Genesis block gas limit (default 30M).")
 	timestamp = flag.Uint64("timestamp", 0, "Genesis block timestamp (unix seconds, default 0).")
 	extraData = flag.String("extra-data", "", "Genesis block extraData as hex (default empty).")
+	baseFee   = flag.Uint64("base-fee", params.InitialBaseFee, "Genesis block baseFeePerGas in wei (default 1 gwei). 0 is honored: while blocks stay below the gas target, the base fee then stays 0 for the whole chain.")
 
 	groupDepth = flag.Int("group-depth", 8, "Binary trie group depth (1-8, default 8). Controls serialization unit size.")
 
@@ -238,11 +242,12 @@ func generate(reproducedFrom string) *generator.Stats {
 	if err != nil {
 		log.Fatalf("--fork %q: %v", chosenFork, err)
 	}
+	genesisConfig.BaseFee = (*hexutil.Big)(new(big.Int).SetUint64(*baseFee))
 	config.Genesis = genesisConfig
 
 	if *verbose {
-		log.Printf("Synthesized genesis: fork=%s chainID=%s gasLimit=%d timestamp=%d extraData=%dB",
-			chosenFork, genesisConfig.Config.ChainID, uint64(genesisConfig.GasLimit), uint64(genesisConfig.Timestamp), len(genesisConfig.ExtraData))
+		log.Printf("Synthesized genesis: fork=%s chainID=%s gasLimit=%d timestamp=%d extraData=%dB baseFee=%v",
+			chosenFork, genesisConfig.Config.ChainID, uint64(genesisConfig.GasLimit), uint64(genesisConfig.Timestamp), len(genesisConfig.ExtraData), (*big.Int)(genesisConfig.BaseFee))
 	}
 
 	var specCost uint64
@@ -497,6 +502,7 @@ func generate(reproducedFrom string) *generator.Stats {
 			GasLimit:        *gasLimit,
 			Timestamp:       *timestamp,
 			ExtraData:       *extraData,
+			BaseFee:         baseFee,
 			TargetSize:      *targetSize,
 			BinaryTrie:      *binaryTrie,
 			GroupDepth:      *groupDepth,
@@ -638,6 +644,11 @@ func reproduce(args []string) {
 	*gasLimit = m.Flags.GasLimit
 	*timestamp = m.Flags.Timestamp
 	*extraData = m.Flags.ExtraData
+	// BaseFee is nil in manifests from before --base-fee existed; 1 gwei is that era's only behavior.
+	*baseFee = params.InitialBaseFee
+	if m.Flags.BaseFee != nil {
+		*baseFee = *m.Flags.BaseFee
+	}
 	*targetSize = m.Flags.TargetSize
 	*binaryTrie = m.Flags.BinaryTrie
 	*groupDepth = m.Flags.GroupDepth

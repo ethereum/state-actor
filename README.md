@@ -198,6 +198,7 @@ Full schema: [`docs/SPEC.md`](docs/SPEC.md). Curated examples: [`examples/README
 | `--gas-limit` | uint | 30000000 | Genesis block gas limit |
 | `--timestamp` | uint | 0 | Genesis block timestamp (unix seconds) |
 | `--extra-data` | string | (empty) | Genesis block extraData (hex) |
+| `--base-fee` | uint | 1000000000 | Genesis block baseFeePerGas in wei. `0` is honored and stays 0 while blocks stay below the gas target. Nimbus rejects blocks with a zero base fee |
 | `--archive` | bool | false | Archive-mode metadata; geth + reth only |
 | `--mdbx-fill-profile` | string | `fresh` | MDBX page-fill profile (`fresh`/`migrated`/`aged`); reth only |
 | `--mdbx-fill` | string | (none) | Per-table page-fill overrides; reth only |

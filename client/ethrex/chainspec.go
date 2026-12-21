@@ -131,6 +131,9 @@ func buildGenesisJSON(g *genesis.Genesis) ([]byte, error) {
 	if g.Difficulty != nil {
 		genesisDoc["difficulty"] = fmt.Sprintf("0x%x", g.Difficulty.ToInt())
 	}
+	if baseFee, ok := g.BaseFeeOverride(); ok {
+		genesisDoc["baseFeePerGas"] = baseFee
+	}
 
 	out, err := json.MarshalIndent(genesisDoc, "", "  ")
 	if err != nil {

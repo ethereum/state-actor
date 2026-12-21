@@ -208,6 +208,7 @@ func TestSpecFileVerify(t *testing.T) {
 // forcing whoever adds it to also confirm reproduce() restores it (otherwise a
 // new state-affecting flag would silently break reproducibility).
 func TestManifestFlagsRoundTripAllFields(t *testing.T) {
+	baseFee := uint64(0)
 	flags := Flags{
 		Client:          "geth",
 		DB:              "/data/geth/chaindata",
@@ -219,6 +220,7 @@ func TestManifestFlagsRoundTripAllFields(t *testing.T) {
 		GasLimit:        30_000_000,
 		Timestamp:       1_700_000_000,
 		ExtraData:       "0xdeadbeef",
+		BaseFee:         &baseFee,
 		TargetSize:      "2GB",
 		BinaryTrie:      true,
 		GroupDepth:      8,

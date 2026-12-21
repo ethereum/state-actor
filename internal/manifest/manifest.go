@@ -64,21 +64,24 @@ type Build struct {
 // wall-clock seed, and an empty --fork resolves to the client's maximum fork.
 // ForkInput / SeedInput preserve what the user passed for auditing.
 type Flags struct {
-	Client     string `json:"client"`
-	DB         string `json:"db"`
-	Seed       int64  `json:"seed"`
-	SeedInput  int64  `json:"seed_input"`
-	Fork       string `json:"fork"`
-	ForkInput  string `json:"fork_input"`
-	ChainID    int64  `json:"chain_id"`
-	GasLimit   uint64 `json:"gas_limit"`
-	Timestamp  uint64 `json:"timestamp"`
-	ExtraData  string `json:"extra_data,omitempty"`
-	TargetSize string `json:"target_size,omitempty"`
-	BinaryTrie bool   `json:"binary_trie"`
-	GroupDepth int    `json:"group_depth"`
-	Archive    bool   `json:"archive"`
-	SpecPath   string `json:"spec_path,omitempty"`
+	Client    string `json:"client"`
+	DB        string `json:"db"`
+	Seed      int64  `json:"seed"`
+	SeedInput int64  `json:"seed_input"`
+	Fork      string `json:"fork"`
+	ForkInput string `json:"fork_input"`
+	ChainID   int64  `json:"chain_id"`
+	GasLimit  uint64 `json:"gas_limit"`
+	Timestamp uint64 `json:"timestamp"`
+	ExtraData string `json:"extra_data,omitempty"`
+	// BaseFee is --base-fee in wei; nil in manifests from before the flag
+	// existed, when the genesis base fee was always 1 gwei.
+	BaseFee    *uint64 `json:"base_fee,omitempty"`
+	TargetSize string  `json:"target_size,omitempty"`
+	BinaryTrie bool    `json:"binary_trie"`
+	GroupDepth int     `json:"group_depth"`
+	Archive    bool    `json:"archive"`
+	SpecPath   string  `json:"spec_path,omitempty"`
 	// MdbxFillProfile / MdbxFill are reth-only (--mdbx-fill-profile,
 	// --mdbx-fill); empty/"fresh" for every other client.
 	MdbxFillProfile string `json:"mdbx_fill_profile,omitempty"`

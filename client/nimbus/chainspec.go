@@ -137,6 +137,9 @@ func BuildGenesisJSON(g *genesis.Genesis) ([]byte, error) {
 		"coinbase":   g.Coinbase.Hex(),
 		"alloc":      map[string]any{},
 	}
+	if baseFee, ok := g.BaseFeeOverride(); ok {
+		doc["baseFeePerGas"] = baseFee
+	}
 	out, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("BuildGenesisJSON marshal: %w", err)
