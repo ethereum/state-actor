@@ -101,6 +101,9 @@ func runE2ESuite(t *testing.T, fork string, engineFork engineapi.Fork) {
 		e2eBudget uint64 = 100 << 20
 	)
 
+	// Unlike the other clients' Amsterdam suites, this one keeps the default
+	// base fee: nimbus rejects every block whose base fee is 0 ("Post
+	// EIP-1559 header expected to have base fee", core/gaslimit.nim).
 	g, err := stategenesis.BuildSynthetic(fork, big.NewInt(1337), 60_000_000,
 		1_700_000_000, []byte{0xde, 0xad, 0xbe, 0xef})
 	if err != nil {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -251,5 +252,82 @@ func TestMainRequiresTargetSizeOrSpec(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "target-size") {
 		t.Errorf("expected error to mention 'target-size'; got:\n%s", out)
+	}
+}
+
+// TestMainBaseFeeZero pins that --base-fee=0 is honored rather than read as
+// "unset": geth's genesis file and the run manifest both carry 0, so a
+// reproduction rebuilds the same genesis. Client boots with a zero base fee
+// are covered by each client's TestE2ESuiteAmsterdam.
+func TestMainBaseFeeZero(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping --base-fee smoke test in short mode")
+	}
+
+	binDir := t.TempDir()
+	binPath := filepath.Join(binDir, "state-actor")
+	build := exec.Command("go", "build", "-o", binPath, ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	datadir := filepath.Join(binDir, "datadir")
+	cmd := exec.Command(binPath,
+		"--db", filepath.Join(datadir, "geth", "chaindata"),
+		"--target-size", "1MB",
+		"--seed", "42",
+		"--base-fee", "0",
+	)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("state-actor --base-fee=0 exited: %v\n%s", err, out)
+	}
+
+	var gen struct {
+		BaseFee *string `json:"baseFeePerGas"`
+	}
+	readJSON(t, filepath.Join(datadir, "geth-genesis.json"), &gen)
+	if gen.BaseFee == nil || *gen.BaseFee != "0x0" {
+		t.Errorf("geth-genesis.json baseFeePerGas = %v; want \"0x0\"", gen.BaseFee)
+	}
+
+	var man struct {
+		SchemaVersion int `json:"schema_version"`
+		Flags         struct {
+			BaseFee *uint64 `json:"base_fee"`
+		} `json:"flags"`
+	}
+	readJSON(t, filepath.Join(datadir, "state-actor-manifest.json"), &man)
+	if man.Flags.BaseFee == nil || *man.Flags.BaseFee != 0 {
+		t.Errorf("manifest flags.base_fee = %v; want 0", man.Flags.BaseFee)
+	}
+	if man.SchemaVersion != 2 {
+		t.Errorf("manifest schema_version = %d; want 2 for a non-default base fee", man.SchemaVersion)
+	}
+
+	// reproduce must restore the base fee. Its own check compares only the
+	// state root, which the base fee doesn't change, so read the genesis file.
+	redir := filepath.Join(binDir, "reproduced")
+	rep := exec.Command(binPath, "reproduce",
+		"--manifest", filepath.Join(datadir, "state-actor-manifest.json"),
+		"--db", filepath.Join(redir, "geth", "chaindata"),
+	)
+	if out, err := rep.CombinedOutput(); err != nil {
+		t.Fatalf("state-actor reproduce exited: %v\n%s", err, out)
+	}
+	gen.BaseFee = nil
+	readJSON(t, filepath.Join(redir, "geth-genesis.json"), &gen)
+	if gen.BaseFee == nil || *gen.BaseFee != "0x0" {
+		t.Errorf("reproduced geth-genesis.json baseFeePerGas = %v; want \"0x0\"", gen.BaseFee)
+	}
+}
+
+func readJSON(t *testing.T, path string, out any) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		t.Fatalf("parse %s: %v", path, err)
 	}
 }

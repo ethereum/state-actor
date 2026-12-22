@@ -110,7 +110,7 @@ State Actor generates Ethereum state in three phases:
 ### 1. Initialization
 
 State Actor synthesises a chainspec from CLI flags (`--chain-id`, `--fork`,
-`--gas-limit`, `--timestamp`, `--extra-data`) and optionally loads a YAML
+`--gas-limit`, `--timestamp`, `--extra-data`, `--base-fee`) and optionally loads a YAML
 state-spec via `--spec` (see [`SPEC.md`](SPEC.md)).
 
 ```go

@@ -226,6 +226,8 @@ func TestWriteChainSpec_GenesisBlockFromG(t *testing.T) {
 	// the chainspec/header contract — POTENTIAL-divergence coverage.
 	g.Mixhash = common.HexToHash("0x1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff")
 	g.Coinbase = common.HexToAddress("0xcafe000000000000000000000000000000000000")
+	// --base-fee=0: Nethermind falls back to 1 gwei when the key is absent.
+	g.BaseFee.ToInt().SetInt64(0)
 	wantStateRoot := common.HexToHash("0xe86fef3b0000000000000000000000000000000000000000000000000032b900")
 
 	outPath, err := writeChainSpec(t.TempDir(), g, wantStateRoot)
@@ -259,6 +261,9 @@ func TestWriteChainSpec_GenesisBlockFromG(t *testing.T) {
 	}
 	if got := gen["parentHash"]; got != g.ParentHash.Hex() {
 		t.Errorf("parentHash = %v; want %s", got, g.ParentHash.Hex())
+	}
+	if got := gen["baseFeePerGas"]; got != "0x0" {
+		t.Errorf("baseFeePerGas = %v; want 0x0", got)
 	}
 	if got := gen["difficulty"]; got != "0x0" {
 		t.Errorf("difficulty = %v; want 0x0 (BuildSynthetic fixes to 0)", got)

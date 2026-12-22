@@ -15,6 +15,15 @@
   golden dump is regenerated there.
 
 ### Added
+- **`--base-fee` sets the genesis base fee** in wei (default 1 gwei, as
+  before). `--base-fee=0` builds a chain whose base fee stays 0 while blocks
+  stay below the gas target, which benchmarks that need zero-cost
+  transactions rely on. Nethermind, ethrex, and nimbus sidecars now carry
+  `baseFeePerGas` when it differs from 1 gwei, so they describe the same
+  genesis as the stored header. The manifest records the value, and
+  `reproduce` restores it. Nimbus serves a zero-base-fee genesis but
+  rejects every block after it: it reads a base fee of 0 as missing
+  ("Post EIP-1559 header expected to have base fee").
 - **`sequential_recovered_accounts` template.** One entity plants `count`
   accounts at the addresses that the signatures `(msg_hash, v, r,
   start_s + i)` recover to, so nobody holds their keys (Nick's method).

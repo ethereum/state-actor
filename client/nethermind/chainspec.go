@@ -156,7 +156,7 @@ func genesisBlockFromG(g *genesis.Genesis, stateRoot common.Hash) map[string]any
 	if g.Difficulty != nil {
 		difficulty = g.Difficulty.ToInt()
 	}
-	return map[string]any{
+	out := map[string]any{
 		"seal": map[string]any{
 			"ethereum": map[string]any{
 				// Nethermind's parser requires exactly 8 bytes / 16 hex chars.
@@ -173,4 +173,8 @@ func genesisBlockFromG(g *genesis.Genesis, stateRoot common.Hash) map[string]any
 		"stateRoot":        stateRoot.Hex(),
 		"stateUnavailable": true,
 	}
+	if baseFee, ok := g.BaseFeeOverride(); ok {
+		out["baseFeePerGas"] = baseFee
+	}
+	return out
 }
