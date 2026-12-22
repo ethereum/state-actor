@@ -291,13 +291,33 @@ func TestMainBaseFeeZero(t *testing.T) {
 	}
 
 	var man struct {
-		Flags struct {
+		SchemaVersion int `json:"schema_version"`
+		Flags         struct {
 			BaseFee *uint64 `json:"base_fee"`
 		} `json:"flags"`
 	}
 	readJSON(t, filepath.Join(datadir, "state-actor-manifest.json"), &man)
 	if man.Flags.BaseFee == nil || *man.Flags.BaseFee != 0 {
 		t.Errorf("manifest flags.base_fee = %v; want 0", man.Flags.BaseFee)
+	}
+	if man.SchemaVersion != 2 {
+		t.Errorf("manifest schema_version = %d; want 2 for a non-default base fee", man.SchemaVersion)
+	}
+
+	// reproduce must restore the base fee. Its own check compares only the
+	// state root, which the base fee doesn't change, so read the genesis file.
+	redir := filepath.Join(binDir, "reproduced")
+	rep := exec.Command(binPath, "reproduce",
+		"--manifest", filepath.Join(datadir, "state-actor-manifest.json"),
+		"--db", filepath.Join(redir, "geth", "chaindata"),
+	)
+	if out, err := rep.CombinedOutput(); err != nil {
+		t.Fatalf("state-actor reproduce exited: %v\n%s", err, out)
+	}
+	gen.BaseFee = nil
+	readJSON(t, filepath.Join(redir, "geth-genesis.json"), &gen)
+	if gen.BaseFee == nil || *gen.BaseFee != "0x0" {
+		t.Errorf("reproduced geth-genesis.json baseFeePerGas = %v; want \"0x0\"", gen.BaseFee)
 	}
 }
 

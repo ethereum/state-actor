@@ -244,6 +244,10 @@ func generate(reproducedFrom string) *generator.Stats {
 	}
 	genesisConfig.BaseFee = (*hexutil.Big)(new(big.Int).SetUint64(*baseFee))
 	config.Genesis = genesisConfig
+	if *client == "nimbus" && *baseFee == 0 && genesisConfig.Config.IsLondon(big.NewInt(0)) {
+		log.Printf("WARNING: nimbus rejects every block whose base fee is 0 (\"Post EIP-1559 header expected to have base fee\"),\n" +
+			"         so this datadir serves its genesis but can't import block 1")
+	}
 
 	if *verbose {
 		log.Printf("Synthesized genesis: fork=%s chainID=%s gasLimit=%d timestamp=%d extraData=%dB baseFee=%v",
@@ -487,7 +491,7 @@ func generate(reproducedFrom string) *generator.Stats {
 			"         this run is NOT reproducible from its manifest (the --spec sidecar is missing)", err)
 	}
 	man := &manifest.Manifest{
-		SchemaVersion: manifest.SchemaVersion,
+		SchemaVersion: manifest.VersionFor(*baseFee),
 		StateActor:    manifest.NewBuild(Version),
 		GeneratedAt:   start.UTC().Format(time.RFC3339),
 		Command:       os.Args,

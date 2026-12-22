@@ -26,7 +26,6 @@ import (
 	"github.com/ethereum/state-actor/internal/autofill"
 	e2e "github.com/ethereum/state-actor/internal/e2e_testing"
 	"github.com/ethereum/state-actor/internal/engineapi"
-	"github.com/ethereum/state-actor/internal/genesisheader"
 	"github.com/ethereum/state-actor/internal/oracle"
 	"github.com/ethereum/state-actor/internal/rpcprobe"
 	"github.com/ethereum/state-actor/internal/syscontracts"
@@ -210,7 +209,7 @@ func runE2ESuite(t *testing.T, fork string) {
 
 	// erigon init builds the genesis header and the writer patches only
 	// its stateRoot, so check the header before the chain advances.
-	assertGenesisHeaderHash(t, rpcURL, g)
+	assertAmsterdamGenesisFields(t, rpcURL, g)
 
 	// Drive block production via the engine API with JWT-signed calls.
 	e2e.StartEngineDriverWithJWT(t, containerIP, rpcURL, engineFork, jwtPath)
@@ -226,32 +225,24 @@ func runE2ESuite(t *testing.T, fork string) {
 	})
 }
 
-// assertGenesisHeaderHash checks that erigon's genesis block hash equals
-// the hash of genesisheader.Build for the same genesis and stateRoot.
-// genesisheader.Build is pinned to `geth init` output, so a match proves
-// that erigon serves the same genesis block as the other clients. For
-// Amsterdam it also checks the two header fields that the fork adds.
-func assertGenesisHeaderHash(t *testing.T, rpcURL string, g *stategenesis.Genesis) {
+// assertAmsterdamGenesisFields checks the two genesis header fields that
+// Amsterdam adds. The genesis hash itself is checked by the shared
+// e2e.AssertGenesisHeaderMatches.
+func assertAmsterdamGenesisFields(t *testing.T, rpcURL string, g *stategenesis.Genesis) {
 	t.Helper()
+	if g.Config.AmsterdamTime == nil {
+		return
+	}
 	raw, err := rpcprobe.Call(rpcURL, "eth_getBlockByNumber", []any{"0x0", false})
 	if err != nil {
 		t.Fatalf("eth_getBlockByNumber(0x0): %v", err)
 	}
 	var block struct {
-		Hash                common.Hash     `json:"hash"`
-		StateRoot           common.Hash     `json:"stateRoot"`
 		BlockAccessListHash *common.Hash    `json:"blockAccessListHash"`
 		SlotNumber          *hexutil.Uint64 `json:"slotNumber"`
 	}
 	if err := json.Unmarshal(raw, &block); err != nil {
 		t.Fatalf("decode genesis block: %v (raw: %s)", err, raw)
-	}
-	want := genesisheader.Build(g, 0, common.Hash{}, block.StateRoot).Hash()
-	if block.Hash != want {
-		t.Errorf("genesis hash = %s; want %s (genesisheader.Build)", block.Hash.Hex(), want.Hex())
-	}
-	if g.Config.AmsterdamTime == nil {
-		return
 	}
 	if block.BlockAccessListHash == nil || *block.BlockAccessListHash != types.EmptyBlockAccessListHash {
 		t.Errorf("genesis blockAccessListHash = %v; want %s", block.BlockAccessListHash, types.EmptyBlockAccessListHash.Hex())

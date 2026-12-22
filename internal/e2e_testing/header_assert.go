@@ -35,8 +35,11 @@ import (
 //   - eth_getBlockByNumber("0x0").baseFeePerGas     == g.BaseFee       (London+; 0 must stay 0)
 //
 // It also asserts the block hash equals genesisheader.Build for g and the
-// reported stateRoot, the header state-actor wrote, so a client that
-// rebuilt the genesis from its sidecar file with a different value fails.
+// reported stateRoot, the header state-actor wrote. That catches a client
+// that rebuilds the genesis from a sidecar disagreeing with it, but not a
+// client that serves the stored header (ethrex boots with
+// --skip-genesis-validation); each client's chainspec unit tests cover its
+// sidecar.
 //
 // All mismatches are reported in one call via t.Errorf so callers see
 // every field's status, not just the first failure.

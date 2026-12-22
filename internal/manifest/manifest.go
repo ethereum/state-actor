@@ -15,14 +15,33 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+
+	"github.com/ethereum/go-ethereum/params"
 )
 
 // FileName is the manifest dropped at the datadir root.
 const FileName = "state-actor-manifest.json"
 
-// SchemaVersion is bumped on any breaking change to the manifest shape so
-// consumers can detect format drift.
-const SchemaVersion = 1
+// SchemaVersion is the newest manifest schema this binary reads. It is
+// bumped on any breaking change to the manifest shape so consumers can
+// detect format drift.
+//
+// Version 2 adds flags.base_fee. A run writes it only for a non-default
+// base fee (see VersionFor): a binary from before --base-fee would rebuild
+// such a manifest with 1 gwei, and reproduce compares only the state root,
+// which the base fee doesn't change, so it would pass with a different
+// genesis. Refusing the newer schema stops that.
+const SchemaVersion = 2
+
+// VersionFor returns the schema version to write for a run with this base
+// fee: 1 for the default, so those manifests stay readable by older
+// binaries, and 2 otherwise.
+func VersionFor(baseFee uint64) int {
+	if baseFee == params.InitialBaseFee {
+		return 1
+	}
+	return 2
+}
 
 // Manifest is the full reproducibility record for one state-actor run.
 type Manifest struct {

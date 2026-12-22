@@ -44,10 +44,10 @@ import (
 
 // Request is a JSON-RPC 2.0 request envelope.
 type Request struct {
-	JSONRPC string `json:"jsonrpc"`
-	Method  string `json:"method"`
-	Params  []any  `json:"params"`
-	ID      int    `json:"id"`
+	JSONRPC string        `json:"jsonrpc"`
+	Method  string        `json:"method"`
+	Params  []any `json:"params"`
+	ID      int           `json:"id"`
 }
 
 // Response is a JSON-RPC 2.0 response envelope. Exactly one of Result or
@@ -275,16 +275,16 @@ func EthGetTransactionCount(url string, addr common.Address, block string) (uint
 // purposes. JSON-RPC returns many more fields; we deliberately only
 // surface what callers need so adding a new field is an explicit decision.
 type Block struct {
-	Number     string         `json:"number"` // hex height ("0x0", "0x65")
+	Number     string         `json:"number"`     // hex height ("0x0", "0x65")
 	Hash       common.Hash    `json:"hash"`
 	StateRoot  common.Hash    `json:"stateRoot"`
 	ParentHash common.Hash    `json:"parentHash"`
-	Timestamp  string         `json:"timestamp"` // hex unix seconds
-	GasLimit   string         `json:"gasLimit"`  // hex
-	ExtraData  string         `json:"extraData"` // "0x" + hex bytes
+	Timestamp  string         `json:"timestamp"`  // hex unix seconds
+	GasLimit   string         `json:"gasLimit"`   // hex
+	ExtraData  string         `json:"extraData"`  // "0x" + hex bytes
 	MixHash    common.Hash    `json:"mixHash"`
-	Miner      common.Address `json:"miner"`         // coinbase / fee recipient
-	Difficulty string         `json:"difficulty"`    // hex
+	Miner      common.Address `json:"miner"` // coinbase / fee recipient
+	Difficulty string         `json:"difficulty"` // hex
 	BaseFee    *hexutil.Big   `json:"baseFeePerGas"` // nil before London
 }
 
@@ -344,9 +344,9 @@ type TxRef struct {
 
 // BlockWithTxs is BlockByNumber's reply when called with fullTxObjects=true.
 type BlockWithTxs struct {
-	Number       string      `json:"number"`
+	Number       string  `json:"number"`
 	Hash         common.Hash `json:"hash"`
-	Transactions []TxRef     `json:"transactions"`
+	Transactions []TxRef `json:"transactions"`
 }
 
 // BlockByNumberWithTxs calls eth_getBlockByNumber(blockTag, true) and
