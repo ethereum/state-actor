@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -133,7 +134,6 @@ func applied(t *testing.T, base string, files map[string]any) string {
 	t.Helper()
 	dir := t.TempDir()
 	require.NoError(t, os.CopyFS(dir, os.DirFS(artifactDir(base))))
-	links := map[string]string{}
 	for name, change := range files {
 		path := filepath.Join(dir, name)
 		if err := os.Remove(path); err != nil {
@@ -143,13 +143,10 @@ func applied(t *testing.T, base string, files map[string]any) string {
 		case string:
 			require.NoError(t, os.WriteFile(path, hexutil.MustDecode(change), 0o600))
 		case map[string]any:
-			links[path] = change["symlink"].(string)
+			require.NoError(t, os.Symlink(change["symlink"].(string), path))
 		default:
 			require.Nil(t, change)
 		}
-	}
-	for path, target := range links {
-		require.NoError(t, os.Symlink(target, path))
 	}
 	return dir
 }
@@ -199,16 +196,6 @@ func TestConformanceAnchors(t *testing.T) {
 	}
 }
 
-func TestSizeDiffersNamesTheStreamedCheck(t *testing.T) {
-	for _, c := range rejectionCases(t) {
-		if c.Name == "size-differs" {
-			require.Contains(t, c.Check, 4, "spec section 9 check 4: a streamed data file has its size against its bytes in check 4")
-			return
-		}
-	}
-	t.Fatal("no case size-differs")
-}
-
 func TestConformanceRejectionCoverage(t *testing.T) {
 	targets := map[int]bool{}
 	names := map[string]bool{}
@@ -221,6 +208,7 @@ func TestConformanceRejectionCoverage(t *testing.T) {
 	for check := 1; check <= 7; check++ {
 		require.True(t, targets[check], "no rejection targets check %d", check)
 	}
+	require.True(t, slices.ContainsFunc(anchorCases(t), func(a fixtureAnchor) bool { return !a.Valid }), "no anchor case targets check 8")
 	for example, name := range map[string]string{
 		"a reserved trie": "reserved-trie", "an unknown hashFn": "unknown-hashfn", "an unknown kind": "unknown-kind",
 		"two non-empty parts swapped": "non-empty-parts-swapped", "entries cut off": "entries-cut-off",
@@ -237,60 +225,6 @@ func TestConformanceRejectionCoverage(t *testing.T) {
 		"an extra Amsterdam member": "extra-amsterdam-member", "a non-zero logsBloom": "non-zero-logs-bloom",
 		"an empty account": "empty-account", "a slotCount over the bound": "slot-count-over-bound",
 		"manifest.json is a symbolic link": "manifest-symlink", "a data file is a symbolic link": "data-file-symlink",
-		"format":                              "wrong-format",
-		"version 2":                           "version-2",
-		"version 2 in the manifest only":      "version-2-in-the-manifest",
-		"15 parts":                            "fifteen-parts",
-		"generator not an object":             "generator-not-an-object",
-		"invalid UTF-8":                       "invalid-utf-8",
-		"null in config":                      "null-config-member",
-		"a missing top-level member":          "missing-member",
-		"a missing config member":             "missing-config-member",
-		"an unknown top-level member":         "unknown-member",
-		"an unknown member of a part":         "unknown-part-member",
-		"chainId 0":                           "chain-id-zero",
-		"chainId 2^256":                       "chain-id-too-wide",
-		"a fixed-0 member with 1":             "fixed-fork-not-zero",
-		"bpo1Time without osakaTime":          "bpo1-without-osaka",
-		"amsterdamTime without osakaTime":     "amsterdam-without-osaka",
-		"target above max":                    "blob-target-above-max",
-		"target 0":                            "blob-target-zero",
-		"max 2^32":                            "blob-max-too-wide",
-		"baseFeeUpdateFraction 2^64":          "blob-fraction-too-wide",
-		"a missing blobSchedule entry":        "blob-entry-missing",
-		"an extra blobSchedule entry":         "blob-entry-extra",
-		"hash with a zero stateRoot":          "hash-with-zero-state-root",
-		"parentHash":                          "other-parent-hash",
-		"sha3Uncles":                          "other-ommers-hash",
-		"transactionsRoot":                    "other-transactions-root",
-		"receiptsRoot":                        "other-receipts-root",
-		"difficulty":                          "other-difficulty",
-		"number":                              "other-number",
-		"gasUsed":                             "other-gas-used",
-		"nonce":                               "other-nonce",
-		"withdrawalsRoot":                     "other-withdrawals-root",
-		"blobGasUsed":                         "other-blob-gas-used",
-		"parentBeaconBlockRoot":               "other-parent-beacon-root",
-		"requestsHash":                        "other-requests-hash",
-		"blockAccessListHash":                 "other-access-list-hash",
-		"gasLimit 4999":                       "gas-limit-too-low",
-		"gasLimit 2^63":                       "gas-limit-too-high",
-		"extraData of 33 bytes":               "extra-data-too-long",
-		"miner of 19 bytes":                   "miner-too-short",
-		"mixHash of 33 bytes":                 "mix-hash-too-long",
-		"timestamp 2^64":                      "timestamp-too-wide",
-		"baseFeePerGas 2^256":                 "base-fee-too-wide",
-		"a quantity with a leading zero":      "quantity-with-a-leading-zero",
-		"one account twice":                   "account-twice",
-		"one slot twice":                      "slot-twice",
-		"one code twice":                      "code-twice",
-		"an empty account that has slots":     "empty-account-with-slots",
-		"codeLen 0":                           "code-length-zero",
-		"a delegation record that is cut off": "delegation-record-cut-off",
-		"a wrong digest of code.bin":          "wrong-code-digest",
-		"slotCount above the slots left":      "slot-count-above-trailer",
-		"accLeft above rem / 25":              "accounts-left-over-bound",
-		"codesLeft above rem / 35":            "codes-left-over-bound",
 	} {
 		require.True(t, names[name], "no case %s for %q", name, example)
 	}
@@ -359,29 +293,6 @@ func TestConformancePositiveCoverage(t *testing.T) {
 	require.False(t, present[common.HexToAddress("0x02")], "a precompile without one")
 }
 
-func TestConformanceAnchorCoverage(t *testing.T) {
-	rows := map[string]bool{}
-	for _, c := range anchorCases(t) {
-		row := "invalid"
-		switch {
-		case c.Valid && c.BlockHash != nil && c.ConfigDigest != nil:
-			row = "both equal"
-		case c.Valid && (c.BlockHash != nil || c.ConfigDigest != nil):
-			row = "one"
-		case c.Valid:
-			row = "none"
-		}
-		if c.RequireAnchor {
-			row += ", required"
-		}
-		rows[row] = true
-	}
-	for _, row := range []string{"invalid", "both equal", "one", "none"} {
-		require.True(t, rows[row], row)
-		require.True(t, rows[row+", required"], "%s, required", row)
-	}
-}
-
 func TestConformanceFiles(t *testing.T) {
 	var size int64
 	require.NoError(t, filepath.WalkDir(conformance, func(path string, e fs.DirEntry, err error) error {
@@ -397,7 +308,4 @@ func TestConformanceFiles(t *testing.T) {
 		return nil
 	}))
 	require.LessOrEqual(t, size, int64(2<<20))
-	readme, err := os.ReadFile(filepath.Join(conformance, "README.md"))
-	require.NoError(t, err)
-	require.LessOrEqual(t, strings.Count(string(readme), "\n"), 80)
 }

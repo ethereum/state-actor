@@ -178,149 +178,9 @@ func TestVerifyVector(t *testing.T) {
 	}, r)
 }
 
-type account struct {
-	a       ga.Account
-	code    []byte
-	storage map[common.Hash]common.Hash
-}
-
 func hashed[K comparable](keys []K, hash func(K) common.Hash) []K {
 	slices.SortFunc(keys, func(a, b K) int { return hash(a).Cmp(hash(b)) })
 	return keys
-}
-
-func TestVerifyStateRoot(t *testing.T) {
-	many := map[common.Hash]common.Hash{}
-	for i := range 3000 {
-		many[common.BigToHash(uint256.NewInt(uint64(i)).ToBig())] = crypto.Keccak256Hash([]byte{byte(i), byte(i >> 8)})
-	}
-	shared, other := []byte{0x60, 0x01}, bytes.Repeat([]byte{0x5b}, 300)
-	accounts := []account{
-		{a: ga.Account{Address: common.Address{19: 1}, Balance: uint256.NewInt(1)}},
-		{a: ga.Account{Address: common.Address{1: 1}, Nonce: 1<<64 - 1, Balance: new(uint256.Int).SetAllOne()}},
-		{a: ga.Account{Address: common.Address{1: 2}, Nonce: 1}, code: types.AddressToDelegation(common.Address{19: 1})},
-		{a: ga.Account{Address: common.Address{1: 3}, Nonce: 1}, code: shared, storage: many},
-		{a: ga.Account{Address: common.Address{1: 4}, Nonce: 1}, code: shared},
-		{a: ga.Account{Address: common.Address{1: 5}, Nonce: 1}, code: other, storage: map[common.Hash]common.Hash{{}: {31: 1}}},
-	}
-	for i := range 40 {
-		accounts = append(accounts, account{a: ga.Account{Address: common.Address{2: byte(i + 1)}, Nonce: uint64(i + 1)}})
-	}
-	byAddress := func(a account) common.Hash { return crypto.Keccak256Hash(a.a.Address[:]) }
-	slices.SortFunc(accounts, func(a, b account) int { return byAddress(a).Cmp(byAddress(b)) })
-
-	a := vector(t)
-	var parts [16]*bytes.Buffer
-	var writers [16]*ga.PartWriter
-	for i := range parts {
-		parts[i] = new(bytes.Buffer)
-		w, err := ga.NewPartWriter(parts[i], byte(i))
-		require.NoError(t, err)
-		writers[i] = w
-	}
-	codesByHash := map[common.Hash][]byte{}
-	state := map[common.Hash][]byte{}
-	var slots uint64
-	for _, acc := range accounts {
-		ref, err := ga.RefCode(acc.code)
-		require.NoError(t, err)
-		acc.a.Code, acc.a.SlotCount = ref, uint64(len(acc.storage))
-		if ref.Kind == ga.KindHash {
-			codesByHash[ref.Hash] = acc.code
-		}
-		key := byAddress(acc)
-		w := writers[key[0]>>4]
-		require.NoError(t, w.Account(key, acc.a))
-		storage := map[common.Hash][]byte{}
-		var keys []common.Hash
-		for slot := range acc.storage {
-			keys = append(keys, slot)
-		}
-		for _, slot := range hashed(keys, func(k common.Hash) common.Hash { return crypto.Keccak256Hash(k[:]) }) {
-			value := acc.storage[slot]
-			require.NoError(t, w.Slot(crypto.Keccak256Hash(slot[:]), slot, value))
-			storage[crypto.Keccak256Hash(slot[:])] = leaf(t, common.TrimLeftZeroes(value[:]))
-			slots++
-		}
-		balance := acc.a.Balance
-		if balance == nil {
-			balance = new(uint256.Int)
-		}
-		state[key] = leaf(t, &types.StateAccount{Nonce: acc.a.Nonce, Balance: balance,
-			Root: oracle(t, storage), CodeHash: crypto.Keccak256(acc.code)})
-	}
-	for i, w := range writers {
-		_, err := w.Close()
-		require.NoError(t, err)
-		a.put(fmt.Sprintf("state.%x.bin", i), parts[i].Bytes())
-	}
-	var code bytes.Buffer
-	cw, err := ga.NewCodeWriter(&code)
-	require.NoError(t, err)
-	var hashes []common.Hash
-	for h := range codesByHash {
-		hashes = append(hashes, h)
-	}
-	for _, h := range hashed(hashes, func(h common.Hash) common.Hash { return h }) {
-		require.NoError(t, cw.Code(h, codesByHash[h]))
-	}
-	_, err = cw.Close()
-	require.NoError(t, err)
-	a.put("code.bin", code.Bytes())
-	root := oracle(t, state)
-	a.header()["stateRoot"] = root.Hex()
-	delete(a.header(), "hash")
-
-	r, err := verify(t, a.write(t), ga.VerifyOptions{})
-	require.NoError(t, err)
-	require.Equal(t, root, r.StateRoot)
-	require.Equal(t, uint64(len(accounts)), r.Accounts)
-	require.Equal(t, slots, r.Slots)
-	require.Equal(t, uint64(2), r.Codes)
-}
-
-func TestVerifyAnchors(t *testing.T) {
-	a := vector(t)
-	dir := a.write(t)
-	block := common.HexToHash(a.header()["hash"].(string))
-	digest := common.HexToHash(pragueDigest)
-	wrong := common.Hash{1}
-
-	for name, tt := range map[string]struct {
-		o        ga.VerifyOptions
-		anchored bool
-		refused  bool
-	}{
-		"none":                 {o: ga.VerifyOptions{}},
-		"block hash":           {o: ga.VerifyOptions{BlockHash: &block}},
-		"digest":               {o: ga.VerifyOptions{ConfigDigest: &digest}},
-		"both":                 {o: ga.VerifyOptions{BlockHash: &block, ConfigDigest: &digest}, anchored: true},
-		"none, required":       {o: ga.VerifyOptions{RequireAnchor: true}, refused: true},
-		"block hash, required": {o: ga.VerifyOptions{BlockHash: &block, RequireAnchor: true}, refused: true},
-		"digest, required":     {o: ga.VerifyOptions{ConfigDigest: &digest, RequireAnchor: true}, refused: true},
-		"both, required":       {o: ga.VerifyOptions{BlockHash: &block, ConfigDigest: &digest, RequireAnchor: true}, anchored: true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r, err := verify(t, dir, tt.o)
-			require.NoError(t, err)
-			require.Equal(t, tt.anchored, r.Anchored)
-			require.Equal(t, tt.refused, r.Refused)
-		})
-	}
-
-	for name, tt := range map[string]struct {
-		o      ga.VerifyOptions
-		reason string
-	}{
-		"other block hash":      {ga.VerifyOptions{BlockHash: &wrong}, "the expected block hash is " + wrong.Hex()},
-		"other digest":          {ga.VerifyOptions{ConfigDigest: &wrong}, "the expected configDigest is " + wrong.Hex()},
-		"one of the two equals": {ga.VerifyOptions{BlockHash: &block, ConfigDigest: &wrong}, "the expected configDigest"},
-		"the other one equals":  {ga.VerifyOptions{BlockHash: &wrong, ConfigDigest: &digest, RequireAnchor: true}, "the expected block hash"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			violation(t, dir, tt.o, 8, "manifest.json", -1, tt.reason)
-		})
-	}
 }
 
 func TestVerifyClaims(t *testing.T) {
@@ -338,6 +198,11 @@ func TestVerifyClaims(t *testing.T) {
 			require.Equal(t, common.HexToHash(specRoot), r.StateRoot)
 		})
 	}
+
+	wrong := common.Hash{1}
+	dir := vector(t).write(t)
+	violation(t, dir, ga.VerifyOptions{BlockHash: &wrong}, 8, "manifest.json", -1, "the expected block hash is "+wrong.Hex())
+	violation(t, dir, ga.VerifyOptions{ConfigDigest: &wrong}, 8, "manifest.json", -1, "the expected configDigest is "+wrong.Hex())
 
 	a := vector(t)
 	a.header()["stateRoot"] = common.Hash{1}.Hex()

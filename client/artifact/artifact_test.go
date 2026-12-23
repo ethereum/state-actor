@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"iter"
+	"maps"
 	"math/big"
 	mrand "math/rand"
 	"os"
@@ -183,16 +184,6 @@ func numbered(n int) map[common.Hash]common.Hash {
 	return m
 }
 
-func sequence(m map[common.Hash]common.Hash) iter.Seq2[common.Hash, common.Hash] {
-	return func(yield func(common.Hash, common.Hash) bool) {
-		for k, v := range m {
-			if !yield(k, v) {
-				return
-			}
-		}
-	}
-}
-
 func address(n byte) common.Address { return common.Address{19: n} }
 
 func account(nonce uint64, balance *uint256.Int) *types.StateAccount {
@@ -222,8 +213,8 @@ func specConfig(t *testing.T, fork string) (generator.Config, map[common.Address
 		DBPath:  target(t),
 		Genesis: g,
 		PreAlloc: []templates.PreAllocEntity{
-			pe(1, shared, nil, sequence(streamed)),
-			pe(2, nil, &templates.LazyCode{Size: len(lazy), Make: func() []byte { return bytes.Clone(lazy) }}, sequence(lazyStorage)),
+			pe(1, shared, nil, maps.All(streamed)),
+			pe(2, nil, &templates.LazyCode{Size: len(lazy), Make: func() []byte { return bytes.Clone(lazy) }}, maps.All(lazyStorage)),
 			pe(3, delegation, nil, nil),
 			pe(4, shared, nil, pairs([2]common.Hash{word(1), {}}, [2]common.Hash{word(2), {}})),
 		},
@@ -730,21 +721,6 @@ func TestConfigCanBeReused(t *testing.T) {
 	}
 }
 
-func TestSharedPointerKeepsCode(t *testing.T) {
-	code := []byte{0x60, 0x01}
-	cfg := small(t)
-	acc := account(1, new(uint256.Int))
-	cfg.GenesisAccounts[address(2)] = acc
-	cfg.PreAlloc = []templates.PreAllocEntity{prealloc(2, acc, code, pairs([2]common.Hash{word(1), word(1)}))}
-	if _, err := populate(context.Background(), cfg); err != nil {
-		return
-	}
-	r, err := ga.Verify(context.Background(), cfg.DBPath, ga.VerifyOptions{})
-	require.NoError(t, err)
-	require.Equal(t, uint64(1), r.Slots)
-	require.Equal(t, uint64(1), r.Codes, "Populate returned no error, kept the entity's storage and dropped its code")
-}
-
 func TestManifestIsNotOverwritten(t *testing.T) {
 	cfg := small(t)
 	path := filepath.Join(cfg.DBPath, ga.ManifestName)
@@ -793,6 +769,11 @@ func TestForeignCodeAtAPreAllocAddressIsRefused(t *testing.T) {
 			cfg.GenesisAccounts[address(2)] = cfg.PreAlloc[0].Account
 			cfg.PreAlloc[0].Code = []byte{0x60}
 			cfg.GenesisCode = map[common.Address][]byte{address(2): {0x61}}
+		},
+		"code of an entity that is skipped": func(cfg *generator.Config) {
+			cfg.GenesisAccounts[address(2)] = cfg.PreAlloc[0].Account
+			cfg.PreAlloc[0].Code = []byte{0x60}
+			cfg.PreAlloc[0].Storage = pairs([2]common.Hash{word(1), word(1)})
 		},
 		"code where the entity has none": func(cfg *generator.Config) {
 			cfg.GenesisCode = map[common.Address][]byte{address(2): {0x61}}

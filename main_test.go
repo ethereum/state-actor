@@ -1,11 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,7 +23,6 @@ import (
 	"github.com/ethereum/state-actor/genesis"
 	"github.com/ethereum/state-actor/internal/e2e_testing"
 	"github.com/ethereum/state-actor/internal/genesisartifact"
-	"github.com/ethereum/state-actor/internal/genesisheader"
 	"github.com/ethereum/state-actor/internal/syscontracts"
 )
 
@@ -350,53 +347,18 @@ func readJSON(t *testing.T, path string, out any) {
 	}
 }
 
-func writeArtifact(t *testing.T) (dir string, block, digest common.Hash) {
+func writeArtifact(t *testing.T) (dir string, root, block, digest common.Hash) {
 	t.Helper()
 	dir = t.TempDir()
-	g, err := genesis.BuildSynthetic("osaka", nil, 0, 0, nil)
+	cfg := generator.Config{DBPath: dir, GenesisAccounts: map[common.Address]*types.StateAccount{{19: 1}: {Nonce: 1}}}
+	if _, err := artifact.Populate(context.Background(), cfg, artifact.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := genesisartifact.Verify(context.Background(), dir, genesisartifact.VerifyOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	config, err := genesisartifact.ConfigFromChain(g.Config, common.Address{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	header, err := genesisartifact.HeaderFrom(genesisheader.Build(g, 0, common.Hash{}, types.EmptyRootHash))
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := genesisartifact.Manifest{Config: config, Header: header}
-	save := func(name string, buf *bytes.Buffer, w interface {
-		Close() (genesisartifact.FileSum, error)
-	}, err error) genesisartifact.FileSum {
-		if err != nil {
-			t.Fatal(err)
-		}
-		sum, err := w.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, name), buf.Bytes(), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return sum
-	}
-	var code bytes.Buffer
-	cw, err := genesisartifact.NewCodeWriter(&code)
-	m.Code = save("code.bin", &code, cw, err)
-	for i := range m.Parts {
-		var part bytes.Buffer
-		pw, err := genesisartifact.NewPartWriter(&part, byte(i))
-		m.Parts[i] = save(fmt.Sprintf("state.%x.bin", i), &part, pw, err)
-	}
-	raw, err := m.Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return dir, header.BlockHash(common.Hash{}), config.Digest()
+	return dir, r.StateRoot, r.BlockHash, r.ConfigDigest
 }
 
 func TestMainVerifyArtifactExitCodes(t *testing.T) {
@@ -404,8 +366,8 @@ func TestMainVerifyArtifactExitCodes(t *testing.T) {
 		t.Skip("skipping verify-artifact e2e in short mode")
 	}
 	bin := buildStateActor(t)
-	dir, block, digest := writeArtifact(t)
-	broken, _, _ := writeArtifact(t)
+	dir, root, block, digest := writeArtifact(t)
+	broken, _, _, _ := writeArtifact(t)
 	part := filepath.Join(broken, "state.3.bin")
 	content, err := os.ReadFile(part)
 	if err != nil {
@@ -425,7 +387,7 @@ func TestMainVerifyArtifactExitCodes(t *testing.T) {
 	}{
 		{"valid", []string{"--dir", dir}, 0, []string{
 			"Verdict:           valid",
-			"State Root:        " + types.EmptyRootHash.Hex(),
+			"State Root:        " + root.Hex(),
 			"Block Hash:        " + block.Hex(),
 			"Config Digest:     " + digest.Hex(),
 			"Anchor:            unanchored",

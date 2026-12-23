@@ -3,7 +3,6 @@ package genesisartifact_test
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math/big"
 	"slices"
@@ -351,15 +350,6 @@ func TestManifestJSON(t *testing.T) {
 	require.Equal(t, want, got)
 }
 
-func TestDeepGeneratorIsNoViolation(t *testing.T) {
-	const depth = 10_000
-	raw := replaced(t, encoded(t, "osaka"), `"name":"state-actor"`,
-		`"name":`+strings.Repeat("[", depth)+strings.Repeat("]", depth))
-	_, err := ga.ParseManifest(raw)
-	var v *ga.Violation
-	require.False(t, errors.As(err, &v), "a manifest that meets spec 8.2 to 8.6 is judged invalid: %v", err)
-}
-
 func TestEncodeKeepsReplacementCharacters(t *testing.T) {
 	m := manifest(t, "osaka")
 	m.Generator = obj{"args": []any{"\ufffd", `\ufffd`, `\\ufffd`, "a\nb<>&\u2028"}}
@@ -380,6 +370,8 @@ func TestNestingLimit(t *testing.T) {
 	m, err := ga.ParseManifest(nested(9_999))
 	require.ErrorContains(t, err, "exceeded max depth")
 	require.ErrorContains(t, err, "manifest.json: ")
+	var v *ga.Violation
+	require.NotErrorAs(t, err, &v, "a limit of the reader is no verdict")
 	require.Nil(t, m)
 }
 
