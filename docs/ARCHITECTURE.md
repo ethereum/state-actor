@@ -447,7 +447,8 @@ state-actor/
 │   ├── nethermind/                  # cgo + grocksdb writer (cgo_neth build tag)
 │   ├── ethrex/                      # cgo + grocksdb writer, 22 CFs (cgo_ethrex build tag)
 │   ├── erigon/                      # cgo + mdbx-go writer, Erigon v3 flat .kv (cgo_erigon build tag)
-│   └── nimbus/                      # cgo + grocksdb writer, Aristo trie + Kvt (cgo_nimbus build tag)
+│   ├── nimbus/                      # cgo + grocksdb writer, Aristo trie + Kvt (cgo_nimbus build tag)
+│   └── artifact/                    # pure-Go genesis artifact producer, no client database
 ├── generator/                       # Core generation pipeline + Writer interface
 ├── genesis/                         # Client-neutral chainspec types + builder
 ├── internal/
@@ -461,6 +462,7 @@ state-actor/
 │   ├── clientpolicy/                # Per-client flag validation (--binary-trie, --target-size, --fork)
 │   ├── syscontracts/                # Canonical EIP-4788/2935/7002/7251 deployments
 │   ├── genesisheader/               # Cross-client genesis header builder
+│   ├── genesisartifact/             # Genesis artifact format: writers, manifest, reader
 │   ├── oracle/                      # Reproduce-from-config RNG (devkeys + reproduce)
 │   ├── reth/                        # Reth-side codec (MDBX wire format)
 │   ├── neth/                        # Nethermind-side helpers

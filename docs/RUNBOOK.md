@@ -452,7 +452,7 @@ go run . --client=artifact --db=/data/artifact --target-size=100MB --seed=42
 go run . verify-artifact --dir=/data/artifact
 ```
 
-Exit code 0: valid and not refused. 1: invalid or refused. 2: the reader failed or the flags are wrong.
+The exit codes are those of the built binary (`go build`); `go run` returns 1 for every failure. 0: valid and not refused. 1: invalid or refused. 2: the reader failed or the flags are wrong.
 
 **Anchor.** Give the reader the block-0 hash and the `configDigest` that you expect. Take them from a source that depends neither on the artifact nor on its producer, never from `manifest.json` ([anchoring and trust](GENESIS_ARTIFACT.md#10-anchoring-and-trust)):
 

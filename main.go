@@ -79,7 +79,7 @@ var (
 	archive = flag.Bool("archive", false, "Configure the generated DB for archive-mode operation.\n"+
 		"  reth: writes StoragesHistory + AccountsHistory + StorageChangeSets + AccountChangeSets at genesis.\n"+
 		"  geth: writes PathDB archive-anchor metadata for --gcmode=archive boots.\n"+
-		"Rejected for besu, nethermind, and nimbus (no archive code path).")
+		"Rejected for besu, nethermind, ethrex, nimbus, and artifact (no archive code path).")
 
 	mdbxFillProfile = flag.String("mdbx-fill-profile", "fresh", "reth only: MDBX B-tree page-fill profile — 'fresh' (dense, default), 'migrated', or 'aged'. "+
 		"Sets MDBX_opt_split_reserve per table so the generated store reproduces a reference node's page fill. Rejected for clients other than reth.")
