@@ -105,10 +105,10 @@ Direction:
 - `ParseManifest` returns a `*Violation` (Task 3 defines how `Verify` uses it): `Violation{Check int, File string,
   Offset int64, Reason string}`. `Offset` is −1 when no byte offset applies.
 
-- [ ] config: conversion, validation, canonical encoding, digest; both vectors of spec 8.5
-- [ ] header: conversion, validation, block hash
-- [ ] manifest: encoder and strict parser
-- [ ] a test per rule of spec 8.2, 8.3, 8.4 and 8.6
+- [x] config: conversion, validation, canonical encoding, digest; both vectors of spec 8.5
+- [x] header: conversion, validation, block hash
+- [x] manifest: encoder and strict parser
+- [x] a test per rule of spec 8.2, 8.3, 8.4 and 8.6
 
 ### Task 3: reader and `verify-artifact`
 

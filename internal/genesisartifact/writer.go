@@ -61,8 +61,8 @@ type Account struct {
 }
 
 type FileSum struct {
-	Bytes  uint64
-	Digest common.Hash
+	Bytes  uint64      `json:"bytes"`
+	Digest common.Hash `json:"digest"`
 }
 
 type dataFile struct {
