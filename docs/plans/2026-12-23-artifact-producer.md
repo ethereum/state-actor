@@ -181,13 +181,13 @@ Direction:
   artifact.
 - Fill `generator.Stats` as the geth writer does, sample addresses and byte counts included.
 
-- [ ] `Populate`
-- [ ] both golden roots; the block-0 hash equals `genesisheader.Build(...).Hash()`
-- [ ] `Verify` accepts the output for: both golden configs, Prague, Osaka and Amsterdam, and a spec with every storage
+- [x] `Populate`
+- [x] both golden roots; the block-0 hash equals `genesisheader.Build(...).Hash()`
+- [x] `Verify` accepts the output for: both golden configs, Prague, Osaka and Amsterdam, and a spec with every storage
       source, a delegation, a shared code and a `LazyCode`
-- [ ] the determinism test of the Acceptance section
-- [ ] a test per refusal of rules 1 to 8; rule 5 for each pair of classes that can collide, a giant included
-- [ ] `client/artifact/README.md`: the producer rules above, in the present tense, for a maintainer
+- [x] the determinism test of the Acceptance section
+- [x] a test per refusal of rules 1 to 8; rule 5 for each pair of classes that can collide, a giant included
+- [x] `client/artifact/README.md`: the producer rules above, in the present tense, for a maintainer
 
 ### Task 5: command line and docs
 

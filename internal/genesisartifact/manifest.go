@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	manifestName   = "manifest.json"
+	ManifestName   = "manifest.json"
 	manifestFormat = "eth-genesis-state"
 )
 
@@ -56,7 +56,7 @@ func (v *Violation) Error() string {
 }
 
 func badManifest(offset int64, reason string) *Violation {
-	return &Violation{Check: 1, File: manifestName, Offset: offset, Reason: reason}
+	return &Violation{Check: 1, File: ManifestName, Offset: offset, Reason: reason}
 }
 
 type Manifest struct {
@@ -210,7 +210,7 @@ func parseJSON(raw []byte) (any, error) {
 	var whole json.RawMessage
 	if err := json.Unmarshal(raw, &whole); err != nil {
 		if strings.HasSuffix(err.Error(), "exceeded max depth") {
-			return nil, fmt.Errorf("%s: %w", manifestName, err)
+			return nil, fmt.Errorf("%s: %w", ManifestName, err)
 		}
 		offset := int64(-1)
 		if syntax := new(json.SyntaxError); errors.As(err, &syntax) {

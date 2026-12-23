@@ -44,7 +44,7 @@ type Report struct {
 	Anchored, Refused                  bool
 }
 
-func dataNames() []string {
+func DataNames() []string {
 	names := []string{codeName}
 	for i := range 16 {
 		names = append(names, fmt.Sprintf("state.%x.bin", i))
@@ -69,7 +69,7 @@ func Verify(ctx context.Context, dir string, o VerifyOptions) (*Report, error) {
 			}
 		}
 	}()
-	for i, name := range dataNames() {
+	for i, name := range DataNames() {
 		magic := partMagic
 		if name == codeName {
 			magic = codeMagic
@@ -111,7 +111,7 @@ func Verify(ctx context.Context, dir string, o VerifyOptions) (*Report, error) {
 		if want == nil || *want == got {
 			return nil
 		}
-		return &Violation{Check: check, File: manifestName, Offset: -1,
+		return &Violation{Check: check, File: ManifestName, Offset: -1,
 			Reason: fmt.Sprintf("%s is %s, the computed value is %s", what, want, got)}
 	}
 	root := m.Header.stateRoot()
@@ -146,7 +146,7 @@ func readManifest(dir string) (*Manifest, error) {
 		return &Violation{Check: 1, File: name, Offset: -1, Reason: reason}
 	}
 	sizes := map[string]uint64{}
-	for _, name := range append(dataNames(), manifestName) {
+	for _, name := range append(DataNames(), ManifestName) {
 		info, err := os.Lstat(filepath.Join(dir, name))
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
@@ -158,7 +158,7 @@ func readManifest(dir string) (*Manifest, error) {
 		}
 		sizes[name] = uint64(info.Size())
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, manifestName))
+	raw, err := os.ReadFile(filepath.Join(dir, ManifestName))
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +167,7 @@ func readManifest(dir string) (*Manifest, error) {
 		return nil, err
 	}
 	sums := append([]FileSum{m.Code}, m.Parts[:]...)
-	for i, name := range dataNames() {
+	for i, name := range DataNames() {
 		if sizes[name] != sums[i].Bytes {
 			return nil, invalid(name, fmt.Sprintf("%d bytes, the manifest says %d", sizes[name], sums[i].Bytes))
 		}
