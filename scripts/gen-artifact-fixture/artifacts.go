@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"math/big"
 	"slices"
@@ -215,16 +214,13 @@ func build(p positive) built {
 		writers[i] = must(ga.NewPartWriter(&parts[i], byte(i)))
 	}
 
-	accounts := map[common.Hash]account{}
-	for _, a := range p.accounts {
-		accounts[crypto.Keccak256Hash(a.address[:])] = a
-	}
-	if len(accounts) != len(p.accounts) {
-		panic(fmt.Sprintf("%s: %d accounts have %d addresses", p.name, len(p.accounts), len(accounts)))
-	}
+	sorted := slices.Clone(p.accounts)
+	slices.SortFunc(sorted, func(a, b account) int {
+		return crypto.Keccak256Hash(a.address[:]).Cmp(crypto.Keccak256Hash(b.address[:]))
+	})
 	codes := map[common.Hash][]byte{}
-	for _, key := range byHash(slices.Collect(maps.Keys(accounts))) {
-		a := accounts[key]
+	for _, a := range sorted {
+		key := crypto.Keccak256Hash(a.address[:])
 		ref := must(ga.RefCode(a.code))
 		if ref.Kind == ga.KindHash {
 			codes[ref.Hash] = a.code

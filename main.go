@@ -612,16 +612,8 @@ func verifyArtifact(args []string) int {
 	dir := fs.String("dir", "", "Artifact directory (required)")
 	hashFlag := func(name, usage string, dst **common.Hash) {
 		fs.Func(name, usage, func(s string) error {
-			b, err := decodeHex(s)
-			if err != nil {
-				return err
-			}
-			if len(b) != common.HashLength {
-				return fmt.Errorf("%d bytes, want %d", len(b), common.HashLength)
-			}
-			h := common.Hash(b)
-			*dst = &h
-			return nil
+			*dst = new(common.Hash)
+			return (*dst).UnmarshalText([]byte(s))
 		})
 	}
 	hashFlag("block-hash", "Expected block-0 hash, from a source other than the artifact", &opts.BlockHash)

@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	"reflect"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -20,8 +18,6 @@ const (
 	ManifestName   = "manifest.json"
 	manifestFormat = "eth-genesis-state"
 )
-
-var decimal = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
 
 var manifestRules = []rule{
 	{name: "format"},
@@ -82,41 +78,10 @@ func (m Manifest) Encode() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !validText(reflect.ValueOf(m.Generator)) {
-		return nil, errors.New("generator: a string or member name is not valid UTF-8")
-	}
 	if _, err := ParseManifest(raw); err != nil {
 		return nil, err
 	}
 	return raw, nil
-}
-
-func validText(v reflect.Value) bool {
-	switch v.Kind() {
-	case reflect.String:
-		return utf8.ValidString(v.String())
-	case reflect.Interface, reflect.Pointer:
-		return validText(v.Elem())
-	case reflect.Slice, reflect.Array:
-		for i := range v.Len() {
-			if !validText(v.Index(i)) {
-				return false
-			}
-		}
-	case reflect.Map:
-		for i := v.MapRange(); i.Next(); {
-			if !validText(i.Key()) || !validText(i.Value()) {
-				return false
-			}
-		}
-	case reflect.Struct:
-		for i := range v.NumField() {
-			if !validText(v.Field(i)) {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 func ParseManifest(raw []byte) (*Manifest, error) {
@@ -271,7 +236,7 @@ func walk(dec *json.Decoder, raw []byte, top, free bool) (any, error) {
 	}
 	switch token := token.(type) {
 	case json.Number:
-		if !free && !decimal.MatchString(string(token)) {
+		if !free && strings.ContainsAny(string(token), "-.eE") {
 			return nil, badManifest(dec.InputOffset()-int64(len(token)), "number "+string(token)+" is not a non-negative integer in plain decimal")
 		}
 	case json.Delim:

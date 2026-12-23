@@ -351,18 +351,6 @@ func TestManifestJSON(t *testing.T) {
 	require.Equal(t, want, got)
 }
 
-func TestEncodeKeepsGeneratorStrings(t *testing.T) {
-	want := manifest(t, "osaka")
-	want.Generator = obj{"args": []any{"--db=/tmp/\xff"}}
-	raw, err := want.Encode()
-	if err != nil {
-		return
-	}
-	got, err := ga.ParseManifest(raw)
-	require.NoError(t, err)
-	require.Equal(t, want.Generator, got.Generator, "Encode returned no error and changed the generator")
-}
-
 func TestDeepGeneratorIsNoViolation(t *testing.T) {
 	const depth = 10_000
 	raw := replaced(t, encoded(t, "osaka"), `"name":"state-actor"`,
@@ -372,21 +360,7 @@ func TestDeepGeneratorIsNoViolation(t *testing.T) {
 	require.False(t, errors.As(err, &v), "a manifest that meets spec 8.2 to 8.6 is judged invalid: %v", err)
 }
 
-func TestEncodeRefusesLossyStrings(t *testing.T) {
-	for name, generator := range map[string]obj{
-		"value":       {"args": []any{"--db=/tmp/\xff"}},
-		"member name": {"a\xff": num(1)},
-		"nested":      {"a": []string{"ok", "\xed\xa0\x80"}},
-		"in a struct": {"a": &struct{ B [1]string }{[1]string{"\xff"}}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			m := manifest(t, "osaka")
-			m.Generator = generator
-			raw, err := m.Encode()
-			require.ErrorContains(t, err, "not valid UTF-8")
-			require.Nil(t, raw)
-		})
-	}
+func TestEncodeKeepsReplacementCharacters(t *testing.T) {
 	m := manifest(t, "osaka")
 	m.Generator = obj{"args": []any{"\ufffd", `\ufffd`, `\\ufffd`, "a\nb<>&\u2028"}}
 	raw, err := m.Encode()

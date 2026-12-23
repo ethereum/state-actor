@@ -52,6 +52,7 @@ func TestArchive(t *testing.T) {
 		out, archive := t.TempDir(), filepath.Join(t.TempDir(), "fixture.tar")
 		require.NoError(t, os.WriteFile(filepath.Join(out, "README.md"), []byte("readme"), 0o600))
 		require.NoError(t, os.Chtimes(filepath.Join(out, "README.md"), time.Time{}, time.Unix(int64(i)*1000, 0)))
+		require.NoError(t, os.WriteFile(filepath.Join(out, ".DS_Store"), []byte("finder"), 0o600))
 		var printed bytes.Buffer
 		require.NoError(t, run(out, archive, &printed))
 		raw, err := os.ReadFile(archive)
@@ -77,30 +78,15 @@ func TestArchive(t *testing.T) {
 		names = append(names, h.Name)
 	}
 	require.True(t, slices.IsSorted(names))
+	require.NotContains(t, names, ".DS_Store", "the archive packs a file that is not in the fixture")
 	require.Contains(t, names, "README.md")
 	require.Contains(t, names, "rejections.json")
 	require.Contains(t, names, "artifacts/spec-5.4/manifest.json")
 }
 
-func TestArchiveHoldsOnlyTheFixture(t *testing.T) {
-	out, archive := t.TempDir(), filepath.Join(t.TempDir(), "fixture.tar")
-	require.NoError(t, os.WriteFile(filepath.Join(out, ".DS_Store"), []byte("finder"), 0o600))
-	require.NoError(t, run(out, archive, io.Discard))
-	raw, err := os.ReadFile(archive)
-	require.NoError(t, err)
-	r := tar.NewReader(bytes.NewReader(raw))
-	for {
-		h, err := r.Next()
-		if err == io.EOF {
-			return
-		}
-		require.NoError(t, err)
-		require.NotEqual(t, ".DS_Store", h.Name, "the archive packs a file that is not in the fixture")
-	}
-}
-
 func TestBuildRefusesADuplicateAddress(t *testing.T) {
 	p := positives()[0]
 	p.accounts = append(p.accounts, p.accounts[1])
-	require.PanicsWithValue(t, "spec-5.4: 3 accounts have 2 addresses", func() { build(p) })
+	eoa := p.accounts[1].address.Hex()
+	require.PanicsWithError(t, "account "+eoa+": not strictly after account "+eoa, func() { build(p) })
 }

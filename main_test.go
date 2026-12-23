@@ -443,10 +443,11 @@ func TestMainVerifyArtifactExitCodes(t *testing.T) {
 		{"no --dir", nil, 2, []string{"Usage: state-actor verify-artifact"}},
 		{"extra argument", []string{"--dir", dir, "extra"}, 2, []string{"Usage: state-actor verify-artifact"}},
 		{"unknown flag", []string{"--dir", dir, "--anchor"}, 2, []string{"-anchor"}},
-		{"short block hash", []string{"--dir", dir, "--block-hash", "0x00"}, 2, []string{"1 bytes, want 32"}},
-		{"long digest", []string{"--dir", dir, "--config-digest", digest.Hex() + "00"}, 2, []string{"33 bytes, want 32"}},
-		{"not hex", []string{"--dir", dir, "--block-hash", "0xzz"}, 2, []string{"invalid hex char"}},
-		{"empty digest", []string{"--dir", dir, "--config-digest="}, 2, []string{"0 bytes, want 32"}},
+		{"short block hash", []string{"--dir", dir, "--block-hash", "0x00"}, 2, []string{"hex string has length 2, want 64"}},
+		{"long digest", []string{"--dir", dir, "--config-digest", digest.Hex() + "00"}, 2, []string{"hex string has length 66, want 64"}},
+		{"not hex", []string{"--dir", dir, "--block-hash", "0x" + strings.Repeat("z", 64)}, 2, []string{"invalid hex string"}},
+		{"no 0x", []string{"--dir", dir, "--block-hash", block.Hex()[2:]}, 2, []string{"hex string without 0x prefix"}},
+		{"empty digest", []string{"--dir", dir, "--config-digest="}, 2, []string{"hex string has length 0, want 64"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := exec.Command(bin, append([]string{"verify-artifact"}, tc.args...)...).CombinedOutput()

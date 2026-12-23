@@ -561,7 +561,7 @@ func TestVerifyReaderFailures(t *testing.T) {
 	t.Run("not a directory", func(t *testing.T) {
 		r, err := verify(t, filepath.Join(vector(t).write(t), "code.bin"), ga.VerifyOptions{})
 		plain(t, r, err)
-		require.ErrorContains(t, err, "is not a directory")
+		require.ErrorContains(t, err, "not a directory")
 	})
 	for _, name := range []string{"", "manifest.json", "state.6.bin"} {
 		t.Run("no permission "+name, func(t *testing.T) {

@@ -579,7 +579,8 @@ func TestPopulateFailsBeforeItWrites(t *testing.T) {
 		args []string
 		want string
 	}{
-		"argument": {func(*generator.Config) {}, []string{"--db=\xff"}, "not valid UTF-8"},
+		"argument":       {func(*generator.Config) {}, []string{"--db=\xff"}, "not valid UTF-8"},
+		"later argument": {func(*generator.Config) {}, []string{"--seed=1", "\xed\xa0\x80"}, "not valid UTF-8"},
 		"gas limit": {func(cfg *generator.Config) {
 			cfg.Genesis = genesis.OrDefault(nil)
 			cfg.Genesis.GasLimit = 100
@@ -598,6 +599,10 @@ func TestPopulateFailsBeforeItWrites(t *testing.T) {
 			require.NoDirExists(t, cfg.DBPath)
 		})
 	}
+	cfg := small(t)
+	_, err := artifact.Populate(context.Background(), cfg, artifact.Options{Version: "\xff"})
+	require.ErrorContains(t, err, "not valid UTF-8")
+	require.NoDirExists(t, cfg.DBPath)
 }
 
 func TestPopulateLeavesNoManifestOnFailure(t *testing.T) {

@@ -134,13 +134,6 @@ func Verify(ctx context.Context, dir string, o VerifyOptions) (*Report, error) {
 }
 
 func readManifest(dir string) (*Manifest, error) {
-	info, err := os.Stat(dir)
-	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("%s is not a directory", dir)
-	}
 	invalid := func(name, reason string) error {
 		return &Violation{Check: 1, File: name, Offset: -1, Reason: reason}
 	}

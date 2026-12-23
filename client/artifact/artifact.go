@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -52,6 +53,7 @@ type producer struct {
 	streamed        map[common.Address]uint64
 	giants          []*autofill.Giant
 	sequence        uint64
+	written         int64
 
 	storage      *trie.StackTrie
 	meter        *progress.SlotWorker
@@ -156,6 +158,11 @@ func preflight(cfg *generator.Config, g *genesis.Genesis, opts Options) (*ga.Man
 			return nil, fmt.Errorf("account %s: storage in both GenesisStorage and PreAlloc", pe.Address)
 		}
 	}
+	for _, s := range append([]string{opts.Version}, opts.Args...) {
+		if !utf8.ValidString(s) {
+			return nil, errors.New("generator: a string or member name is not valid UTF-8")
+		}
+	}
 	if cfg.DBPath == "" {
 		return nil, errors.New("no artifact directory")
 	}
@@ -234,33 +241,30 @@ func (p *producer) collect() error {
 			return r, a.Code
 		}
 	}
-	for i := range plan.NumEOAs {
-		if err := p.ctx.Err(); err != nil {
-			return err
+	for _, class := range []struct {
+		n       int
+		next    func(*mrand.Rand) *entitygen.Account
+		created *int
+		samples *[]common.Address
+		label   string
+	}{
+		{plan.NumEOAs, plan.DrawEOA, &p.stats.AccountsCreated, &p.stats.SampleEOAs, "EOAs"},
+		{plan.NumContracts, plan.DrawContract, &p.stats.ContractsCreated, &p.stats.SampleContracts, "contracts"},
+	} {
+		for i := range class.n {
+			if err := p.ctx.Err(); err != nil {
+				return err
+			}
+			r, code := draw(class.next)
+			if err := p.add(r, code); err != nil {
+				return err
+			}
+			*class.created++
+			if len(*class.samples) < 3 {
+				*class.samples = append(*class.samples, r.address)
+			}
+			p.cfg.Progress.Tick(int64(i+1), int64(class.n), class.label)
 		}
-		r, code := draw(plan.DrawEOA)
-		if err := p.add(r, code); err != nil {
-			return err
-		}
-		p.stats.AccountsCreated++
-		if len(p.stats.SampleEOAs) < 3 {
-			p.stats.SampleEOAs = append(p.stats.SampleEOAs, r.address)
-		}
-		p.cfg.Progress.Tick(int64(i+1), int64(plan.NumEOAs), "EOAs")
-	}
-	for i := range plan.NumContracts {
-		if err := p.ctx.Err(); err != nil {
-			return err
-		}
-		r, code := draw(plan.DrawContract)
-		if err := p.add(r, code); err != nil {
-			return err
-		}
-		p.stats.ContractsCreated++
-		if len(p.stats.SampleContracts) < 3 {
-			p.stats.SampleContracts = append(p.stats.SampleContracts, r.address)
-		}
-		p.cfg.Progress.Tick(int64(i+1), int64(plan.NumContracts), "contracts")
 	}
 	for k := range plan.Giants {
 		g := plan.Giant(p.cfg.Seed, k)
@@ -365,78 +369,57 @@ func (p *producer) writeCodes(name string) (ga.FileSum, error) {
 }
 
 func (p *producer) writeParts(names []string) (sums [16]ga.FileSum, root common.Hash, err error) {
-	var (
-		out     output
-		part    *ga.PartWriter
-		current = -1
-		state   = trie.NewStackTrie(nil)
-		last    common.Hash
-		done    int
-	)
-	defer func() {
-		if out.file != nil {
-			out.file.Close()
-		}
-	}()
-	finish := func() error {
-		if part == nil {
-			return nil
-		}
-		sum, err := part.Close()
-		if err != nil {
-			return err
-		}
-		sums[current] = sum
-		return out.close()
-	}
-	advance := func(to int) error {
-		for current < to {
-			if err := finish(); err != nil {
-				return err
-			}
-			current++
-			if out, err = p.create(names[current]); err != nil {
-				return err
-			}
-			if part, err = ga.NewPartWriter(out, byte(current)); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-
-	total := int64(p.stats.AccountsCreated + p.stats.ContractsCreated)
-	err = p.accounts.Iterate(func(key, value []byte) error {
-		if err := p.ctx.Err(); err != nil {
-			return err
-		}
-		addrHash := common.BytesToHash(key[:common.HashLength])
-		r := decodeRecord(value)
-		if done > 0 && addrHash == last {
-			return fmt.Errorf("account %s appears twice", r.address)
-		}
-		last = addrHash
-		if err := advance(int(addrHash[0] >> 4)); err != nil {
-			return err
-		}
-		leaf, err := p.writeAccount(part, addrHash, &r)
-		if err != nil {
-			return err
-		}
-		done++
-		p.cfg.Progress.Tick(int64(done), total, "accounts")
-		return state.Update(addrHash[:], leaf)
-	})
+	accounts, err := p.accounts.NewCursor()
 	if err != nil {
 		return sums, root, err
 	}
-	if err := advance(len(names) - 1); err != nil {
-		return sums, root, err
+	defer accounts.Close()
+	state := trie.NewStackTrie(nil)
+	for i, name := range names {
+		if sums[i], err = p.writePart(name, byte(i), accounts, state); err != nil {
+			return sums, root, err
+		}
 	}
-	if err := finish(); err != nil {
-		return sums, root, err
+	return sums, state.Hash(), accounts.Err()
+}
+
+func (p *producer) writePart(name string, nibble byte, accounts *streamsort.Cursor, state *trie.StackTrie) (ga.FileSum, error) {
+	out, err := p.create(name)
+	if err != nil {
+		return ga.FileSum{}, err
 	}
-	return sums, state.Hash(), nil
+	defer out.file.Close()
+	part, err := ga.NewPartWriter(out, nibble)
+	if err != nil {
+		return ga.FileSum{}, err
+	}
+	total := int64(p.stats.AccountsCreated + p.stats.ContractsCreated)
+	var last common.Hash
+	for ; accounts.Valid() && accounts.Key()[0]>>4 == nibble; accounts.Next() {
+		if err := p.ctx.Err(); err != nil {
+			return ga.FileSum{}, err
+		}
+		addrHash := common.BytesToHash(accounts.Key()[:common.HashLength])
+		r := decodeRecord(accounts.Value())
+		if addrHash == last {
+			return ga.FileSum{}, fmt.Errorf("account %s appears twice", r.address)
+		}
+		last = addrHash
+		leaf, err := p.writeAccount(part, addrHash, &r)
+		if err != nil {
+			return ga.FileSum{}, err
+		}
+		if err := state.Update(addrHash[:], leaf); err != nil {
+			return ga.FileSum{}, err
+		}
+		p.written++
+		p.cfg.Progress.Tick(p.written, total, "accounts")
+	}
+	sum, err := part.Close()
+	if err != nil {
+		return ga.FileSum{}, err
+	}
+	return sum, out.close()
 }
 
 func (p *producer) writeAccount(part *ga.PartWriter, addrHash common.Hash, r *record) ([]byte, error) {

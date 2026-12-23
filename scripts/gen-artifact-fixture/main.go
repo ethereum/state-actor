@@ -4,11 +4,9 @@ import (
 	"archive/tar"
 	"bytes"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"log"
 	"maps"
 	"os"
@@ -45,12 +43,11 @@ func run(out, archive string, w io.Writer) error {
 	if archive == "" {
 		return nil
 	}
-	switch readme, err := os.ReadFile(filepath.Join(out, "README.md")); {
-	case err == nil:
-		files["README.md"] = readme
-	case !errors.Is(err, fs.ErrNotExist):
+	readme, err := os.ReadFile(filepath.Join(out, "README.md"))
+	if err != nil {
 		return err
 	}
+	files["README.md"] = readme
 	raw, err := pack(files)
 	if err != nil {
 		return err

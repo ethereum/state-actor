@@ -1,12 +1,12 @@
 package genesisartifact
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"maps"
 	"math/big"
 	"slices"
+	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -90,16 +90,7 @@ func (h Header) MarshalJSON() ([]byte, error) {
 	if h.Hash != nil {
 		members = append(members, fmt.Sprintf("%q:%q", hashRule.name, h.Hash.Hex()))
 	}
-	var b bytes.Buffer
-	b.WriteByte('{')
-	for i, m := range members {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		b.WriteString(m)
-	}
-	b.WriteByte('}')
-	return b.Bytes(), nil
+	return []byte("{" + strings.Join(members, ",") + "}"), nil
 }
 
 func (h Header) stateRoot() common.Hash {
