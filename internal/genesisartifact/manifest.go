@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"reflect"
 	"regexp"
 	"strconv"
+	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -80,10 +82,41 @@ func (m Manifest) Encode() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !validText(reflect.ValueOf(m.Generator)) {
+		return nil, errors.New("generator: a string or member name is not valid UTF-8")
+	}
 	if _, err := ParseManifest(raw); err != nil {
 		return nil, err
 	}
 	return raw, nil
+}
+
+func validText(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.String:
+		return utf8.ValidString(v.String())
+	case reflect.Interface, reflect.Pointer:
+		return validText(v.Elem())
+	case reflect.Slice, reflect.Array:
+		for i := range v.Len() {
+			if !validText(v.Index(i)) {
+				return false
+			}
+		}
+	case reflect.Map:
+		for i := v.MapRange(); i.Next(); {
+			if !validText(i.Key()) || !validText(i.Value()) {
+				return false
+			}
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if !validText(v.Field(i)) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func ParseManifest(raw []byte) (*Manifest, error) {
@@ -176,9 +209,12 @@ func parseJSON(raw []byte) (any, error) {
 	}
 	var whole json.RawMessage
 	if err := json.Unmarshal(raw, &whole); err != nil {
+		if strings.HasSuffix(err.Error(), "exceeded max depth") {
+			return nil, fmt.Errorf("%s: %w", manifestName, err)
+		}
 		offset := int64(-1)
 		if syntax := new(json.SyntaxError); errors.As(err, &syntax) {
-			offset = syntax.Offset
+			offset = syntax.Offset - 1
 		}
 		return nil, badManifest(offset, "not one JSON value: "+err.Error())
 	}
@@ -187,7 +223,7 @@ func parseJSON(raw []byte) (any, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	return walk(dec, true, false)
+	return walk(dec, raw, true, false)
 }
 
 func checkText(raw []byte) error {
@@ -228,7 +264,7 @@ func codeUnit(digits []byte) rune {
 	return rune(v)
 }
 
-func walk(dec *json.Decoder, top, free bool) (any, error) {
+func walk(dec *json.Decoder, raw []byte, top, free bool) (any, error) {
 	token, err := dec.Token()
 	if err != nil {
 		return nil, badManifest(dec.InputOffset(), err.Error())
@@ -236,13 +272,13 @@ func walk(dec *json.Decoder, top, free bool) (any, error) {
 	switch token := token.(type) {
 	case json.Number:
 		if !free && !decimal.MatchString(string(token)) {
-			return nil, badManifest(dec.InputOffset(), "number "+string(token)+" is not a non-negative integer in plain decimal")
+			return nil, badManifest(dec.InputOffset()-int64(len(token)), "number "+string(token)+" is not a non-negative integer in plain decimal")
 		}
 	case json.Delim:
 		if token == '[' {
 			list := []any{}
 			for dec.More() {
-				v, err := walk(dec, false, free)
+				v, err := walk(dec, raw, false, free)
 				if err != nil {
 					return nil, err
 				}
@@ -253,15 +289,17 @@ func walk(dec *json.Decoder, top, free bool) (any, error) {
 		}
 		obj := map[string]any{}
 		for dec.More() {
+			before := dec.InputOffset()
 			key, err := dec.Token()
 			if err != nil {
 				return nil, badManifest(dec.InputOffset(), err.Error())
 			}
 			name := key.(string)
 			if _, ok := obj[name]; ok {
-				return nil, badManifest(dec.InputOffset(), "repeated member "+strconv.Quote(name))
+				quote := before + int64(bytes.IndexByte(raw[before:], '"'))
+				return nil, badManifest(quote, "repeated member "+strconv.Quote(name))
 			}
-			if obj[name], err = walk(dec, false, free || top && name == "generator"); err != nil {
+			if obj[name], err = walk(dec, raw, false, free || top && name == "generator"); err != nil {
 				return nil, err
 			}
 		}

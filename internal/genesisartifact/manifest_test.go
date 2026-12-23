@@ -3,6 +3,7 @@ package genesisartifact_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"slices"
@@ -275,6 +276,11 @@ func replaced(t *testing.T, raw []byte, old, new string) []byte {
 func TestManifestJSON(t *testing.T) {
 	raw := encoded(t, "osaka")
 	name := func(v string) []byte { return replaced(t, raw, `"name":"state-actor"`, `"name":`+v) }
+	after := func(prefix string) int64 {
+		require.Contains(t, string(raw), prefix)
+		return int64(bytes.Index(raw, []byte(prefix)) + len(prefix))
+	}
+	value := after(`"name":`)
 	tests := []struct {
 		name string
 		raw  []byte
@@ -282,42 +288,40 @@ func TestManifestJSON(t *testing.T) {
 		at   int64
 	}{
 		{"byte order mark", append([]byte("\xef\xbb\xbf"), raw...), "byte order mark", 0},
-		{"data after the value", append(bytes.Clone(raw), "{}"...), "not one JSON value", int64(len(raw) + 1)},
-		{"cut off", raw[:len(raw)-1], "not one JSON value", int64(len(raw) - 1)},
-		{"leading zero", replaced(t, raw, `"version":1`, `"version":01`), "not one JSON value", -2},
+		{"data after the value", append(bytes.Clone(raw), "{}"...), "not one JSON value", int64(len(raw))},
+		{"cut off", raw[:len(raw)-1], "not one JSON value", int64(len(raw) - 2)},
+		{"leading zero", replaced(t, raw, `"version":1`, `"version":01`), "not one JSON value", after(`"version":`) + 1},
+		{"empty", nil, "not one JSON value", -1},
 		{"top array", []byte("[]"), "manifest: [] is not an object", -1},
-		{"repeat at top", replaced(t, raw, `"trie":"mpt"`, `"trie":"mpt","trie":"mpt"`), `repeated member "trie"`, -2},
-		{"repeat in config", replaced(t, raw, `"chainId":1337`, `"chainId":1,"chainId":1337`), `repeated member "chainId"`, -2},
-		{"repeat in header", replaced(t, raw, `"number":"0x0"`, `"number":"0x0","number":"0x0"`), `repeated member "number"`, -2},
-		{"repeat in part", replaced(t, raw, `"bytes":35`, `"bytes":35,"bytes":35`), `repeated member "bytes"`, -2},
-		{"repeat in generator", name(`{"a":[{"b":1,"b":2}]}`), `repeated member "b"`, -2},
-		{"repeat by escape", name(`1,"n\u0061me":2`), `repeated member "name"`, -2},
-		{"invalid UTF-8", name("\"\xff\""), "invalid UTF-8", -2},
-		{"encoded surrogate", name("\"\xed\xa0\x80\""), "invalid UTF-8", -2},
-		{"lone high surrogate", name(`"\ud800"`), "lone surrogate", -2},
-		{"lone low surrogate", name(`"\udc00"`), "lone surrogate", -2},
-		{"high then letter", name(`"\ud800\u0041"`), "lone surrogate", -2},
-		{"high then high", name(`"\ud800\ud800"`), "lone surrogate", -2},
-		{"surrogate in a name", name(`{"\ud800":1}`), "lone surrogate", -2},
+		{"repeat at top", replaced(t, raw, `"trie":"mpt"`, `"trie":"mpt","trie":"mpt"`), `repeated member "trie"`, after(`"trie":"mpt",`)},
+		{"repeat in config", replaced(t, raw, `"chainId":1337`, `"chainId":1,"chainId":1337`), `repeated member "chainId"`, after(`"config":{`) + int64(bytes.Index(raw[after(`"config":{`):], []byte(`"chainId"`))) + int64(len(`"chainId":1,`))},
+		{"repeat in header", replaced(t, raw, `"number":"0x0"`, `"number":"0x0", "number":"0x0"`), `repeated member "number"`, after(`"number":"0x0",`) + 1},
+		{"repeat in part", replaced(t, raw, `"bytes":35`, `"bytes":35,"bytes":35`), `repeated member "bytes"`, after(`"bytes":35,`)},
+		{"repeat in generator", name(`{"a":[{"b":1,"b":2}]}`), `repeated member "b"`, value + int64(len(`{"a":[{"b":1,`))},
+		{"repeat by escape", name(`1,"n\u0061me":2`), `repeated member "name"`, value + int64(len(`1,`))},
+		{"invalid UTF-8", name("\"\xff\""), "invalid UTF-8", value + 1},
+		{"encoded surrogate", name("\"\xed\xa0\x80\""), "invalid UTF-8", value + 1},
+		{"lone high surrogate", name(`"\ud800"`), "lone surrogate", value + 1},
+		{"lone low surrogate", name(`"\udc00"`), "lone surrogate", value + 1},
+		{"high then letter", name(`"\ud800\u0041"`), "lone surrogate", value + 1},
+		{"high then high", name(`"\ud800\ud800"`), "lone surrogate", value + 1},
+		{"surrogate after another escape", name(`"\n\ud800"`), "lone surrogate", value + 3},
+		{"high then an escape that is no code unit", name(`"\ud800\ndc00"`), "lone surrogate", value + 1},
+		{"surrogate in a name", name(`{"\ud800":1}`), "lone surrogate", value + 2},
 		{"surrogate as the whole text", []byte(`"\ud800"`), "lone surrogate", 1},
-		{"escaped noncharacter", name(`"\ufffe"`), "noncharacter U+FFFE", -2},
-		{"noncharacter pair", name(`"\udbff\udfff"`), "noncharacter U+10FFFF", -2},
-		{"literal noncharacter", name("\"\ufdd0\""), "noncharacter U+FDD0", -2},
-		{"negative", replaced(t, raw, `"chainId":1337`, `"chainId":-1`), "number -1 is not", -2},
-		{"fraction", replaced(t, raw, `"version":1`, `"version":1.0`), "number 1.0 is not", -2},
-		{"exponent", replaced(t, raw, `"bytes":71`, `"bytes":71e0`), "number 71e0 is not", -2},
-		{"minus zero", replaced(t, raw, `"londonBlock":0`, `"londonBlock":-0`), "number -0 is not", -2},
-		{"number in a nested generator name", replaced(t, raw, `"version":1`, `"version":{"generator":-1}`), "number -1 is not", -2},
+		{"escaped noncharacter", name(`"\ufffe"`), "noncharacter U+FFFE", value + 1},
+		{"noncharacter pair", name(`"\udbff\udfff"`), "noncharacter U+10FFFF", value + 1},
+		{"literal noncharacter", name("\"\ufdd0\""), "noncharacter U+FDD0", value + 1},
+		{"last noncharacter of the block", name("\"\ufdef\""), "noncharacter U+FDEF", value + 1},
+		{"negative", replaced(t, raw, `"chainId":1337`, `"chainId":-1`), "number -1 is not", after(`"chainId":`)},
+		{"fraction", replaced(t, raw, `"version":1`, `"version":1.0`), "number 1.0 is not", after(`"version":`)},
+		{"exponent", replaced(t, raw, `"bytes":71`, `"bytes":71e0`), "number 71e0 is not", after(`"code":{"bytes":`)},
+		{"minus zero", replaced(t, raw, `"londonBlock":0`, `"londonBlock": -0`), "number -0 is not", after(`"londonBlock":`) + 1},
+		{"number in a nested generator name", replaced(t, raw, `"version":1`, `"version":{"generator":-1}`), "number -1 is not", after(`"version":`) + int64(len(`{"generator":`))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			v := refused(t, tt.raw, tt.want)
-			switch tt.at {
-			case -2:
-				require.Positive(t, v.Offset)
-			default:
-				require.Equal(t, tt.at, v.Offset)
-			}
+			require.Equal(t, tt.at, refused(t, tt.raw, tt.want).Offset)
 		})
 	}
 
@@ -329,6 +333,7 @@ func TestManifestJSON(t *testing.T) {
 		"below the noncharacters":   `"\ufdcf"`,
 		"above the noncharacters":   `"\ufdf0"`,
 		"literal multibyte":         "\"é€😀\"",
+		"literal replacement":       "\"\ufffd\"",
 		"escaped control character": `"\u0000"`,
 	} {
 		t.Run(label, func(t *testing.T) {
@@ -344,6 +349,64 @@ func TestManifestJSON(t *testing.T) {
 	want, err := ga.ParseManifest(raw)
 	require.NoError(t, err)
 	require.Equal(t, want, got)
+}
+
+func TestEncodeKeepsGeneratorStrings(t *testing.T) {
+	want := manifest(t, "osaka")
+	want.Generator = obj{"args": []any{"--db=/tmp/\xff"}}
+	raw, err := want.Encode()
+	if err != nil {
+		return
+	}
+	got, err := ga.ParseManifest(raw)
+	require.NoError(t, err)
+	require.Equal(t, want.Generator, got.Generator, "Encode returned no error and changed the generator")
+}
+
+func TestDeepGeneratorIsNoViolation(t *testing.T) {
+	const depth = 10_000
+	raw := replaced(t, encoded(t, "osaka"), `"name":"state-actor"`,
+		`"name":`+strings.Repeat("[", depth)+strings.Repeat("]", depth))
+	_, err := ga.ParseManifest(raw)
+	var v *ga.Violation
+	require.False(t, errors.As(err, &v), "a manifest that meets spec 8.2 to 8.6 is judged invalid: %v", err)
+}
+
+func TestEncodeRefusesLossyStrings(t *testing.T) {
+	for name, generator := range map[string]obj{
+		"value":       {"args": []any{"--db=/tmp/\xff"}},
+		"member name": {"a\xff": num(1)},
+		"nested":      {"a": []string{"ok", "\xed\xa0\x80"}},
+		"in a struct": {"a": &struct{ B [1]string }{[1]string{"\xff"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := manifest(t, "osaka")
+			m.Generator = generator
+			raw, err := m.Encode()
+			require.ErrorContains(t, err, "not valid UTF-8")
+			require.Nil(t, raw)
+		})
+	}
+	m := manifest(t, "osaka")
+	m.Generator = obj{"args": []any{"\ufffd", `\ufffd`, `\\ufffd`, "a\nb<>&\u2028"}}
+	raw, err := m.Encode()
+	require.NoError(t, err)
+	got, err := ga.ParseManifest(raw)
+	require.NoError(t, err)
+	require.Equal(t, m.Generator, got.Generator)
+}
+
+func TestNestingLimit(t *testing.T) {
+	nested := func(depth int) []byte {
+		return replaced(t, encoded(t, "osaka"), `"name":"state-actor"`,
+			`"name":`+strings.Repeat("[", depth)+strings.Repeat("]", depth))
+	}
+	_, err := ga.ParseManifest(nested(9_998))
+	require.NoError(t, err)
+	m, err := ga.ParseManifest(nested(9_999))
+	require.ErrorContains(t, err, "exceeded max depth")
+	require.ErrorContains(t, err, "manifest.json: ")
+	require.Nil(t, m)
 }
 
 func TestViolationText(t *testing.T) {
