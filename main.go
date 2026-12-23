@@ -22,6 +22,7 @@ import (
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/params"
 
+	"github.com/ethereum/state-actor/client/artifact"
 	"github.com/ethereum/state-actor/client/besu"
 	"github.com/ethereum/state-actor/client/erigon"
 	clientethrex "github.com/ethereum/state-actor/client/ethrex"
@@ -55,7 +56,7 @@ var (
 	benchmark  = flag.Bool("benchmark", false, "Run in benchmark mode (print detailed stats)")
 	binaryTrie = flag.Bool("binary-trie", false, "Generate state for binary trie mode (EIP-7864)")
 
-	targetSize = flag.String("target-size", "", "Advisory budget (e.g. '5GB', '500MB') that sizes the auto-fill of 20/10/70 mainnet-shaped synthetic state. Required unless --spec is set. With --spec, fills the headroom after the spec's projected cost; if the spec already meets the target, no auto-fill runs. Not a hard on-disk cap — actual size may vary per client. Honored by geth, besu, nethermind, reth, ethrex, erigon, and nimbus.")
+	targetSize = flag.String("target-size", "", "Advisory budget (e.g. '5GB', '500MB') that sizes the auto-fill of 20/10/70 mainnet-shaped synthetic state. Required unless --spec is set. With --spec, fills the headroom after the spec's projected cost; if the spec already meets the target, no auto-fill runs. Not a hard on-disk cap — actual size may vary per client. Honored by geth, besu, nethermind, reth, ethrex, erigon, nimbus, and artifact.")
 
 	autofillProfile = flag.String("autofill-profile", "mainnet", "Auto-fill byte-split profile: 'mainnet' (20/10/70 account/code/storage, default) or 'accounts' (account-trie only — all EOAs, no contracts/storage). 'accounts' generates account-dominated tries for low-memory big-trie validation; it stays on the streaming DrawEOA path, so all clients must use the same value + --seed for cross-client state-root invariance.")
 	storageModel    = flag.String("storage-model", "normal", "Auto-fill contract storage: 'normal' (default: every contract ~35 KiB of 32-byte random values) or 'mainnet' (slot counts and value lengths calibrated on a mainnet-derived reth store: most contracts hold 1-3 slots, values are compact, and contracts above 1M slots follow a power law with no cap; the contract count follows from the storage budget). Changes the state root; all clients must use the same value + --seed for cross-client state-root invariance. Not supported with --binary-trie.")
@@ -73,7 +74,7 @@ var (
 
 	groupDepth = flag.Int("group-depth", 8, "Binary trie group depth (1-8, default 8). Controls serialization unit size.")
 
-	client = flag.String("client", "geth", "Target Ethereum client: 'geth' (default), 'nethermind', 'besu', 'reth', 'ethrex', 'erigon', or 'nimbus'.")
+	client = flag.String("client", "geth", "Target Ethereum client: 'geth' (default), 'nethermind', 'besu', 'reth', 'ethrex', 'erigon', 'nimbus', or 'artifact'. 'artifact' writes no client database: --db becomes a client-neutral genesis artifact directory (docs/GENESIS_ARTIFACT.md, a draft format).")
 
 	archive = flag.Bool("archive", false, "Configure the generated DB for archive-mode operation.\n"+
 		"  reth: writes StoragesHistory + AccountsHistory + StorageChangeSets + AccountChangeSets at genesis.\n"+
@@ -444,6 +445,16 @@ func generate(reproducedFrom string) *generator.Stats {
 		if err != nil {
 			log.Fatalf("Failed to populate Nimbus DB: %v", err)
 		}
+
+	case "artifact":
+		var err error
+		stats, err = artifact.Populate(context.Background(), config, artifact.Options{
+			Version: manifest.NewBuild(Version).Version,
+			Args:    os.Args[1:],
+		})
+		if err != nil {
+			log.Fatalf("Failed to write genesis artifact: %v", err)
+		}
 	}
 
 	elapsed := time.Since(start)
@@ -473,7 +484,10 @@ func generate(reproducedFrom string) *generator.Stats {
 	}
 	fmt.Printf("State Root:        %s\n", stats.StateRoot.Hex())
 
-	if genesisConfig != nil {
+	switch {
+	case *client == "artifact":
+		fmt.Printf("Genesis:           in manifest.json (a client needs an importer to boot from it)\n")
+	case genesisConfig != nil:
 		fmt.Printf("Genesis:           included (ready to use without geth init)\n")
 	}
 

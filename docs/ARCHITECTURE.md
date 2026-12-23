@@ -416,6 +416,11 @@ Today's client adapters:
   `statusim/nimbus-eth1:master-61ee072`: code rows use the `contractCode`
   kind of nimbus-eth1 #5228 (`b0561af6`), which no release reads yet.
   Behind the `cgo_nimbus` build tag.
+- `client/artifact/` — pure-Go writer that produces no client database: a
+  client-neutral genesis artifact for a client's own importer, in the draft
+  format of [`GENESIS_ARTIFACT.md`](GENESIS_ARTIFACT.md). The format code and
+  its reader are in `internal/genesisartifact/`; the producer rules are in
+  [`client/artifact/README.md`](../client/artifact/README.md).
 
 The Nethermind adapter takes a different route from the others: instead of
 writing a chainspec for the client to consume, it writes the seven RocksDB

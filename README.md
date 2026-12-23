@@ -151,6 +151,17 @@ docker run --rm -v /tmp/sa-geth:/data ghcr.io/ethereum/state-actor-geth:main \
 
 Run `--list-forks` for accepted `--fork` values. The default fork is `osaka`, the latest mainnet fork, for all seven clients. `--fork=amsterdam` (the Sepolia Amsterdam spec, go-ethereum v1.17.6) is available for all seven clients. It adds the `blockAccessListHash` and `slotNumber` header fields and the EIP-8282 and EIP-7997 system contracts.
 
+### Write a client-neutral genesis artifact
+
+`--client=artifact` writes no client database. `--db` becomes a directory that holds the chain config, the block-0 header and the whole genesis state, for a client's own importer to read. No client boots from it. The format is [`docs/GENESIS_ARTIFACT.md`](docs/GENESIS_ARTIFACT.md); it is a draft and can change.
+
+```bash
+go run . --client=artifact --db=/tmp/sa-artifact --target-size=100MB
+go run . verify-artifact --dir=/tmp/sa-artifact
+```
+
+`verify-artifact` runs the reader checks of the format and prints the verdict, state root, block-0 hash and `configDigest`. To anchor an artifact, see [`docs/RUNBOOK.md#genesis-artifact`](docs/RUNBOOK.md#genesis-artifact).
+
 ## Boot a client against the generated DB
 
 The boot command differs per client. The full recipes &mdash; verbatim from each client's `TestE2ESuite` &mdash; are in [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
@@ -188,8 +199,8 @@ Full schema: [`docs/SPEC.md`](docs/SPEC.md). Curated examples: [`examples/README
 
 | Flag | Type | Default | Purpose |
 |---|---|---|---|
-| `--db` | string | (required) | Path to the database directory |
-| `--client` | string | `geth` | Target client: `geth`, `nethermind`, `besu`, `reth`, `ethrex`, `erigon`, `nimbus` |
+| `--db` | string | (required) | Path to the database directory; the artifact directory for `--client=artifact` |
+| `--client` | string | `geth` | Target client: `geth`, `nethermind`, `besu`, `reth`, `ethrex`, `erigon`, `nimbus`; or `artifact`, a client-neutral [genesis artifact](docs/GENESIS_ARTIFACT.md) |
 | `--spec` | string | (none) | Path to a YAML state-spec file; see `docs/SPEC.md`. Required if `--target-size` is unset. |
 | `--target-size` | string | (none) | Upper bound on the whole DB (`5GB`, `500MB`, …). Required if `--spec` is unset. With `--spec`, auto-fill fills the headroom after the spec; without `--spec`, drives the whole DB. Auto-fill emits a fixed 20 % / 10 % / 70 % split across account-trie / bytecode / storage. |
 | `--seed` | int | 1 | Random seed; `--seed=0` randomises (footgun) |

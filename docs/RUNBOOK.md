@@ -428,6 +428,41 @@ docker run -d --name nimbus --user 0:0 \
 cast chain-id --rpc-url http://<container-ip>:8545   # → 0x539
 ```
 
+## Genesis artifact
+
+`--client=artifact` writes no client database, and **no client boots from an artifact**. An artifact is the input of an importer that a client has to provide. The format is [`GENESIS_ARTIFACT.md`](GENESIS_ARTIFACT.md); it is a draft and can change.
+
+**Generate.** The writer is pure Go and needs no Docker.
+
+```bash
+go run . --client=artifact --db=/data/artifact --target-size=100MB --seed=42
+```
+
+**The 18 files** of an artifact:
+
+- `manifest.json` — the chain config and its digest, the block-0 header, the size and digest of each data file
+- `code.bin` — each distinct contract code once
+- `state.0.bin` … `state.f.bin` — the accounts and their storage, split by the first hex digit of `keccak256(address)`
+
+`state-actor-manifest.json` and the spec sidecar of a `--spec` run land in the same directory and are not part of the artifact. A run refuses a directory that already holds one of the 18 files.
+
+**Verify.**
+
+```bash
+go run . verify-artifact --dir=/data/artifact
+```
+
+Exit code 0: valid and not refused. 1: invalid or refused. 2: the reader failed or the flags are wrong.
+
+**Anchor.** Give the reader the block-0 hash and the `configDigest` that you expect. Take them from a source that depends neither on the artifact nor on its producer, never from `manifest.json` ([anchoring and trust](GENESIS_ARTIFACT.md#10-anchoring-and-trust)):
+
+```bash
+go run . verify-artifact --dir=/data/artifact \
+  --block-hash=0x<expected> --config-digest=0x<expected> --require-anchor
+```
+
+With fewer than both values the artifact is `unanchored`, and `--require-anchor` then refuses it.
+
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |

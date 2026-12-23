@@ -191,14 +191,14 @@ Direction:
 
 ### Task 5: command line and docs
 
-- [ ] `--client=artifact` in `clientpolicy.ValidateForClient` (binary trie refused with its reason), in
+- [x] `--client=artifact` in `clientpolicy.ValidateForClient` (binary trie refused with its reason), in
       `genesis.MaxForkForClient` (`amsterdam`), in the dispatch and the flag help of `main.go`
-- [ ] `--archive` stays refused for it; its message still lists the right clients
-- [ ] `reproduce` works on a run with `--client=artifact`; a `main_test.go` test runs generate, `verify-artifact`,
+- [x] `--archive` stays refused for it; its message still lists the right clients
+- [x] `reproduce` works on a run with `--client=artifact`; a `main_test.go` test runs generate, `verify-artifact`,
       `reproduce`, `verify-artifact`, and compares the data files of the two runs byte for byte
-- [ ] a test that generates `examples/full-matrix-spec-feature.yaml` with `--client=artifact` and with `--client=geth`
+- [x] a test that generates `examples/full-matrix-spec-feature.yaml` with `--client=artifact` and with `--client=geth`
       at one seed and fork, and compares the state roots. Reuse the entry points of `client/geth` in process
-- [ ] README (flag table, a short section), `docs/SKILL.md`, `docs/RUNBOOK.md`, `docs/ARCHITECTURE.md`,
+- [x] README (flag table, a short section), `docs/SKILL.md`, `docs/RUNBOOK.md`, `docs/ARCHITECTURE.md`,
       `CHANGELOG.md`. The existing tests that list clients get the new one
 
 ### Task 6: conformance fixture
