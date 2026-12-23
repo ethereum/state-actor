@@ -1,8 +1,6 @@
 package main
 
 import (
-	"fmt"
-
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -88,9 +86,6 @@ func producers() []producer {
 	} {
 		h := defaultHeader()
 		h.Root = golden.root
-		if h.Hash() == (common.Hash{}) {
-			panic(fmt.Sprintf("%s: no header hash", golden.name))
-		}
 		out = append(out, producer{
 			Name:         golden.name,
 			Header:       members(h),

@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"log"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"time"
@@ -32,18 +34,24 @@ func main() {
 func run(out, archive string, w io.Writer) error {
 	files := fixture()
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		path := filepath.Join(out, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		target := filepath.Join(out, name)
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(path, files[name], 0o644); err != nil {
+		if err := os.WriteFile(target, files[name], 0o644); err != nil {
 			return err
 		}
 	}
 	if archive == "" {
 		return nil
 	}
-	raw, err := pack(out)
+	switch readme, err := os.ReadFile(filepath.Join(out, "README.md")); {
+	case err == nil:
+		files["README.md"] = readme
+	case !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	raw, err := pack(files)
 	if err != nil {
 		return err
 	}
@@ -54,26 +62,11 @@ func run(out, archive string, w io.Writer) error {
 	return err
 }
 
-func pack(dir string) ([]byte, error) {
-	var names []string
-	root := os.DirFS(dir)
-	if err := fs.WalkDir(root, ".", func(name string, e fs.DirEntry, err error) error {
-		if err == nil && e.Type().IsRegular() {
-			names = append(names, name)
-		}
-		return err
-	}); err != nil {
-		return nil, err
-	}
-	slices.Sort(names)
-
+func pack(files map[string][]byte) ([]byte, error) {
 	var buf bytes.Buffer
 	w := tar.NewWriter(&buf)
-	for _, name := range names {
-		content, err := fs.ReadFile(root, name)
-		if err != nil {
-			return nil, err
-		}
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		content := files[name]
 		header := &tar.Header{Name: name, Mode: 0o644, Size: int64(len(content)), ModTime: time.Unix(0, 0), Format: tar.FormatUSTAR}
 		if err := w.WriteHeader(header); err != nil {
 			return nil, err
@@ -95,9 +88,9 @@ func fixture() map[string][]byte {
 		b := build(p)
 		artifacts[p.name] = b
 		for name, content := range b.files {
-			files[filepath.Join("artifacts", p.name, name)] = content
+			files[path.Join("artifacts", p.name, name)] = content
 		}
-		files[filepath.Join("artifacts", p.name+".json")] = document(b.expected())
+		files[path.Join("artifacts", p.name+".json")] = document(b.expected())
 	}
 	files["rejections.json"] = document(rejections(artifacts))
 	files["anchors.json"] = document(anchors(artifacts["spec-5.4"]))

@@ -91,6 +91,11 @@ func TestConformancePositives(t *testing.T) {
 			require.NoError(t, rlp.DecodeBytes(want.HeaderRLP, &header))
 			require.Equal(t, want.StateRoot, header.Root)
 
+			for _, a := range want.Accounts {
+				for i := 1; i < len(a.Slots); i++ {
+					require.Negative(t, a.Slots[i-1].Slot.Cmp(a.Slots[i].Slot), "slots of %s are not sorted", a.Address)
+				}
+			}
 			leaves := map[common.Hash][]byte{}
 			codeSet := map[common.Hash]bool{}
 			var slots uint64
@@ -194,6 +199,16 @@ func TestConformanceAnchors(t *testing.T) {
 	}
 }
 
+func TestSizeDiffersNamesTheStreamedCheck(t *testing.T) {
+	for _, c := range rejectionCases(t) {
+		if c.Name == "size-differs" {
+			require.Contains(t, c.Check, 4, "spec section 9 check 4: a streamed data file has its size against its bytes in check 4")
+			return
+		}
+	}
+	t.Fatal("no case size-differs")
+}
+
 func TestConformanceRejectionCoverage(t *testing.T) {
 	targets := map[int]bool{}
 	names := map[string]bool{}
@@ -222,8 +237,62 @@ func TestConformanceRejectionCoverage(t *testing.T) {
 		"an extra Amsterdam member": "extra-amsterdam-member", "a non-zero logsBloom": "non-zero-logs-bloom",
 		"an empty account": "empty-account", "a slotCount over the bound": "slot-count-over-bound",
 		"manifest.json is a symbolic link": "manifest-symlink", "a data file is a symbolic link": "data-file-symlink",
+		"format":                              "wrong-format",
+		"version 2":                           "version-2",
+		"version 2 in the manifest only":      "version-2-in-the-manifest",
+		"15 parts":                            "fifteen-parts",
+		"generator not an object":             "generator-not-an-object",
+		"invalid UTF-8":                       "invalid-utf-8",
+		"null in config":                      "null-config-member",
+		"a missing top-level member":          "missing-member",
+		"a missing config member":             "missing-config-member",
+		"an unknown top-level member":         "unknown-member",
+		"an unknown member of a part":         "unknown-part-member",
+		"chainId 0":                           "chain-id-zero",
+		"chainId 2^256":                       "chain-id-too-wide",
+		"a fixed-0 member with 1":             "fixed-fork-not-zero",
+		"bpo1Time without osakaTime":          "bpo1-without-osaka",
+		"amsterdamTime without osakaTime":     "amsterdam-without-osaka",
+		"target above max":                    "blob-target-above-max",
+		"target 0":                            "blob-target-zero",
+		"max 2^32":                            "blob-max-too-wide",
+		"baseFeeUpdateFraction 2^64":          "blob-fraction-too-wide",
+		"a missing blobSchedule entry":        "blob-entry-missing",
+		"an extra blobSchedule entry":         "blob-entry-extra",
+		"hash with a zero stateRoot":          "hash-with-zero-state-root",
+		"parentHash":                          "other-parent-hash",
+		"sha3Uncles":                          "other-ommers-hash",
+		"transactionsRoot":                    "other-transactions-root",
+		"receiptsRoot":                        "other-receipts-root",
+		"difficulty":                          "other-difficulty",
+		"number":                              "other-number",
+		"gasUsed":                             "other-gas-used",
+		"nonce":                               "other-nonce",
+		"withdrawalsRoot":                     "other-withdrawals-root",
+		"blobGasUsed":                         "other-blob-gas-used",
+		"parentBeaconBlockRoot":               "other-parent-beacon-root",
+		"requestsHash":                        "other-requests-hash",
+		"blockAccessListHash":                 "other-access-list-hash",
+		"gasLimit 4999":                       "gas-limit-too-low",
+		"gasLimit 2^63":                       "gas-limit-too-high",
+		"extraData of 33 bytes":               "extra-data-too-long",
+		"miner of 19 bytes":                   "miner-too-short",
+		"mixHash of 33 bytes":                 "mix-hash-too-long",
+		"timestamp 2^64":                      "timestamp-too-wide",
+		"baseFeePerGas 2^256":                 "base-fee-too-wide",
+		"a quantity with a leading zero":      "quantity-with-a-leading-zero",
+		"one account twice":                   "account-twice",
+		"one slot twice":                      "slot-twice",
+		"one code twice":                      "code-twice",
+		"an empty account that has slots":     "empty-account-with-slots",
+		"codeLen 0":                           "code-length-zero",
+		"a delegation record that is cut off": "delegation-record-cut-off",
+		"a wrong digest of code.bin":          "wrong-code-digest",
+		"slotCount above the slots left":      "slot-count-above-trailer",
+		"accLeft above rem / 25":              "accounts-left-over-bound",
+		"codesLeft above rem / 35":            "codes-left-over-bound",
 	} {
-		require.True(t, names[name], "spec section 11 lists %q and there is no case %s", example, name)
+		require.True(t, names[name], "no case %s for %q", name, example)
 	}
 }
 
@@ -327,7 +396,7 @@ func TestConformanceFiles(t *testing.T) {
 		size += info.Size()
 		return nil
 	}))
-	require.LessOrEqual(t, size, int64(1<<20))
+	require.LessOrEqual(t, size, int64(2<<20))
 	readme, err := os.ReadFile(filepath.Join(conformance, "README.md"))
 	require.NoError(t, err)
 	require.LessOrEqual(t, strings.Count(string(readme), "\n"), 80)

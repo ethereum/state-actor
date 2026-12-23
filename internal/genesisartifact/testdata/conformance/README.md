@@ -31,7 +31,7 @@ section 11; `amsterdam` has Amsterdam active at block 0 and claims no state root
 
 Each account has `address`, `nonce` and `balance` (quantities), `kind` (0, 1 or 2, as in the account record), `code`
 (the code, or the delegation designator for kind 2, or `0x`), `codeHash`, `storageRoot` and `slots`. Each slot has
-`slot` (32 bytes) and `value` (a quantity).
+`slot` (32 bytes) and `value` (a quantity); `slots` is sorted by `slot`.
 
 ## `rejections.json`
 
@@ -47,8 +47,9 @@ and `files`. To build the case:
 A passing reader judges the artifact **invalid**. The check of spec section 9 that it reports should be one of
 `check`; spec section 11 lets a diagnostic name another violated check. `check[0]` is the one the case targets.
 
-Each case breaks one rule. Where `bytes`, `crc`, a digest, `configDigest`, `stateRoot` or `header.hash` derives from
-the changed content, it is corrected, unless the case is about that value: no case fails on a stale derived value.
+A case targets one rule. A derived value (`bytes`, crc, a digest, `configDigest`, `stateRoot`, `header.hash`) is
+recomputed for the change, unless its mismatch is what the case tests. Where a case breaks a further rule, or keeps a
+derived value that does not match its content, its `change` says so.
 Check 8 has no case here, since it needs expected values: see `anchors.json`.
 
 ## `anchors.json`
@@ -64,6 +65,14 @@ A list. Give the reader `artifacts/<artifact>/`, the expected `blockHash` and `c
 
 ## `producer.json`
 
-For the two golden configs of state-actor (auto-fill, seed 12345, Prague, chain id 1337, default header values):
-`header` (the manifest member, with `hash`), `headerRlp`, `stateRoot`, `blockHash` and `configDigest`. A producer
-that shares state-actor's generator writes exactly these. The artifacts themselves are too large to check in.
+One entry for each golden config of state-actor, with `header` (the manifest member, with `hash`), `headerRlp`,
+`stateRoot`, `blockHash` and `configDigest`. A producer that shares state-actor's generator writes exactly these. The
+artifacts themselves are too large to check in.
+
+Both configs: auto-fill with a target budget of 256 KiB and the mainnet profile, seed 12345, Prague, chain id 1337,
+default header values, and the system contracts of EIP-4788, EIP-2935, EIP-7002, EIP-7251 and the deposit contract.
+
+| name | storage model | account model | giants |
+|---|---|---|---|
+| `golden` | `normal` | `normal` | none |
+| `golden-giant` | `mainnet` | `mainnet` | one, with 1,000,000 slots |

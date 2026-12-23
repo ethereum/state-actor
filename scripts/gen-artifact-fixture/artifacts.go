@@ -219,6 +219,9 @@ func build(p positive) built {
 	for _, a := range p.accounts {
 		accounts[crypto.Keccak256Hash(a.address[:])] = a
 	}
+	if len(accounts) != len(p.accounts) {
+		panic(fmt.Sprintf("%s: %d accounts have %d addresses", p.name, len(p.accounts), len(accounts)))
+	}
 	codes := map[common.Hash][]byte{}
 	for _, key := range byHash(slices.Collect(maps.Keys(accounts))) {
 		a := accounts[key]
@@ -318,8 +321,5 @@ func (b built) expected() expected {
 		e.Accounts = append(e.Accounts, d)
 	}
 	slices.SortFunc(e.Accounts, func(a, b decoded) int { return a.Address.Cmp(b.Address) })
-	if len(e.Accounts) != len(b.accounts) {
-		panic(fmt.Sprintf("%s: lost an account", b.name))
-	}
 	return e
 }

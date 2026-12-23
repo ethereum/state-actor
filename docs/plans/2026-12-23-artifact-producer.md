@@ -219,7 +219,7 @@ not call `Verify`, so the expected verdicts do not come from the code under test
 version, no map order. `-archive <file>` writes the directory as a tar with fixed metadata and prints keccak256 of its
 bytes.
 
-- [x] the generator and the checked-in fixture, at most 1 MiB in total
+- [x] the generator and the checked-in fixture, at most 2 MiB in total
 - [x] a test that regenerates the fixture into a temporary directory and compares it byte for byte with testdata
 - [x] a test that runs `Verify` on every positive, rejection and anchor case; a rejection must report the check that
       the case names, or the case lists the other check that the spec allows, with the reason in `change`

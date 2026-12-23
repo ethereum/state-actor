@@ -30,15 +30,19 @@ func tree(t *testing.T, dir string) map[string][]byte {
 	return files
 }
 
+const changed = "The system contract code comes from go-ethereum constants, so a dependency update can change the " +
+	"fixture. A changed vector changes published test data for format version 1: that needs a decision, not only a " +
+	"new run of go run ./scripts/gen-artifact-fixture."
+
 func TestFixtureIsCurrent(t *testing.T) {
 	out := t.TempDir()
 	require.NoError(t, run(out, "", io.Discard))
 	got := tree(t, out)
 	want := tree(t, filepath.Join("..", "..", fixtureDir))
 	delete(want, "README.md")
-	require.Equal(t, slices.Sorted(maps.Keys(want)), slices.Sorted(maps.Keys(got)))
+	require.Equal(t, slices.Sorted(maps.Keys(want)), slices.Sorted(maps.Keys(got)), changed)
 	for name, content := range want {
-		require.True(t, bytes.Equal(content, got[name]), "%s differs: run go run ./scripts/gen-artifact-fixture", name)
+		require.True(t, bytes.Equal(content, got[name]), "%s differs. %s", name, changed)
 	}
 }
 
@@ -76,4 +80,27 @@ func TestArchive(t *testing.T) {
 	require.Contains(t, names, "README.md")
 	require.Contains(t, names, "rejections.json")
 	require.Contains(t, names, "artifacts/spec-5.4/manifest.json")
+}
+
+func TestArchiveHoldsOnlyTheFixture(t *testing.T) {
+	out, archive := t.TempDir(), filepath.Join(t.TempDir(), "fixture.tar")
+	require.NoError(t, os.WriteFile(filepath.Join(out, ".DS_Store"), []byte("finder"), 0o600))
+	require.NoError(t, run(out, archive, io.Discard))
+	raw, err := os.ReadFile(archive)
+	require.NoError(t, err)
+	r := tar.NewReader(bytes.NewReader(raw))
+	for {
+		h, err := r.Next()
+		if err == io.EOF {
+			return
+		}
+		require.NoError(t, err)
+		require.NotEqual(t, ".DS_Store", h.Name, "the archive packs a file that is not in the fixture")
+	}
+}
+
+func TestBuildRefusesADuplicateAddress(t *testing.T) {
+	p := positives()[0]
+	p.accounts = append(p.accounts, p.accounts[1])
+	require.PanicsWithValue(t, "spec-5.4: 3 accounts have 2 addresses", func() { build(p) })
 }
