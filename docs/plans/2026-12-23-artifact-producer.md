@@ -69,9 +69,9 @@ Direction:
   above 2^24.
 - After an error the writer is dead: each later call returns that error, `Close` included.
 
-- [ ] writers, `RefCode` and `FileSum`
-- [ ] tests for the three byte vectors of spec section 5.4 (empty part, `state.6.bin`, `code.bin`): bytes, crc, digest
-- [ ] a test per refusal, with the boundary on both sides (code of 2^24 and 2^24 + 1 bytes, nonce 2^64 − 1, balance
+- [x] writers, `RefCode` and `FileSum`
+- [x] tests for the three byte vectors of spec section 5.4 (empty part, `state.6.bin`, `code.bin`): bytes, crc, digest
+- [x] a test per refusal, with the boundary on both sides (code of 2^24 and 2^24 + 1 bytes, nonce 2^64 − 1, balance
       2^256 − 1, a slot value of 1 byte and of 32 bytes)
 
 ### Task 2: config, header and manifest
