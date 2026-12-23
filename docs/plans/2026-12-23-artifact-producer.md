@@ -133,10 +133,10 @@ Direction:
   offset of a violation, the computed state root, block-0 hash and `configDigest`, and the anchor state. Exit code 0:
   valid and not refused. 1: invalid or refused. 2: the reader failed or the flags are wrong.
 
-- [ ] `Verify` and `Violation`
-- [ ] the `verify-artifact` subcommand, with a `main_test.go` test for each exit code
-- [ ] the state root and storage root vectors of spec section 5.4
-- [ ] a rejection test per bullet of check 1 to 8, built by an edit of a valid artifact with sizes, crc and digest
+- [x] `Verify` and `Violation`
+- [x] the `verify-artifact` subcommand, with a `main_test.go` test for each exit code
+- [x] the state root and storage root vectors of spec section 5.4
+- [x] a rejection test per bullet of check 1 to 8, built by an edit of a valid artifact with sizes, crc and digest
       corrected, so that the intended check is the one that fires
 
 ### Task 4: producer

@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +12,13 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core/types"
+
+	"github.com/ethereum/state-actor/genesis"
+	"github.com/ethereum/state-actor/internal/genesisartifact"
+	"github.com/ethereum/state-actor/internal/genesisheader"
 )
 
 // TestMainBenchmarkPrintsStats verifies the --benchmark flag's stdout
@@ -329,5 +339,124 @@ func readJSON(t *testing.T, path string, out any) {
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		t.Fatalf("parse %s: %v", path, err)
+	}
+}
+
+func writeArtifact(t *testing.T) (dir string, block, digest common.Hash) {
+	t.Helper()
+	dir = t.TempDir()
+	g, err := genesis.BuildSynthetic("osaka", nil, 0, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := genesisartifact.ConfigFromChain(g.Config, common.Address{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	header, err := genesisartifact.HeaderFrom(genesisheader.Build(g, 0, common.Hash{}, types.EmptyRootHash))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := genesisartifact.Manifest{Config: config, Header: header}
+	save := func(name string, buf *bytes.Buffer, w interface {
+		Close() (genesisartifact.FileSum, error)
+	}, err error) genesisartifact.FileSum {
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum, err := w.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), buf.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return sum
+	}
+	var code bytes.Buffer
+	cw, err := genesisartifact.NewCodeWriter(&code)
+	m.Code = save("code.bin", &code, cw, err)
+	for i := range m.Parts {
+		var part bytes.Buffer
+		pw, err := genesisartifact.NewPartWriter(&part, byte(i))
+		m.Parts[i] = save(fmt.Sprintf("state.%x.bin", i), &part, pw, err)
+	}
+	raw, err := m.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir, header.BlockHash(common.Hash{}), config.Digest()
+}
+
+func TestMainVerifyArtifactExitCodes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping verify-artifact e2e in short mode")
+	}
+	bin := buildStateActor(t)
+	dir, block, digest := writeArtifact(t)
+	broken, _, _ := writeArtifact(t)
+	part := filepath.Join(broken, "state.3.bin")
+	content, err := os.ReadFile(part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content[len(content)-1] ^= 1
+	if err := os.WriteFile(part, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := common.Hash{1}.Hex()
+
+	for _, tc := range []struct {
+		name string
+		args []string
+		code int
+		want []string
+	}{
+		{"valid", []string{"--dir", dir}, 0, []string{
+			"Verdict:           valid",
+			"State Root:        " + types.EmptyRootHash.Hex(),
+			"Block Hash:        " + block.Hex(),
+			"Config Digest:     " + digest.Hex(),
+			"Anchor:            unanchored",
+		}},
+		{"anchored", []string{"--dir", dir, "--block-hash", block.Hex(), "--config-digest", digest.Hex(), "--require-anchor"}, 0,
+			[]string{"Anchor:            anchored"}},
+		{"refused", []string{"--dir", dir, "--block-hash", block.Hex(), "--require-anchor"}, 1,
+			[]string{"Verdict:           valid", "Anchor:            unanchored", "Import:            refused"}},
+		{"other block hash", []string{"--dir", dir, "--block-hash", other}, 1,
+			[]string{"Verdict:           invalid", "Check:             8", "File:              manifest.json"}},
+		{"other digest", []string{"--dir", dir, "--config-digest", other}, 1, []string{"Check:             8"}},
+		{"broken part", []string{"--dir", broken}, 1,
+			[]string{"Verdict:           invalid", "Check:             4", "File:              state.3.bin", "Offset:            28", "Reason:            crc "}},
+		{"no directory", []string{"--dir", filepath.Join(dir, "none")}, 2, []string{"verify-artifact: "}},
+		{"no --dir", nil, 2, []string{"Usage: state-actor verify-artifact"}},
+		{"extra argument", []string{"--dir", dir, "extra"}, 2, []string{"Usage: state-actor verify-artifact"}},
+		{"unknown flag", []string{"--dir", dir, "--anchor"}, 2, []string{"-anchor"}},
+		{"short block hash", []string{"--dir", dir, "--block-hash", "0x00"}, 2, []string{"1 bytes, want 32"}},
+		{"long digest", []string{"--dir", dir, "--config-digest", digest.Hex() + "00"}, 2, []string{"33 bytes, want 32"}},
+		{"not hex", []string{"--dir", dir, "--block-hash", "0xzz"}, 2, []string{"invalid hex char"}},
+		{"empty digest", []string{"--dir", dir, "--config-digest="}, 2, []string{"0 bytes, want 32"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := exec.Command(bin, append([]string{"verify-artifact"}, tc.args...)...).CombinedOutput()
+			code := 0
+			var exit *exec.ExitError
+			if errors.As(err, &exit) {
+				code = exit.ExitCode()
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if code != tc.code {
+				t.Fatalf("exit code %d, want %d\n%s", code, tc.code, out)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(string(out), want) {
+					t.Errorf("output lacks %q:\n%s", want, out)
+				}
+			}
+		})
 	}
 }

@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/params"
 
@@ -31,6 +33,7 @@ import (
 	"github.com/ethereum/state-actor/genesis"
 	"github.com/ethereum/state-actor/internal/autofill"
 	"github.com/ethereum/state-actor/internal/clientpolicy"
+	"github.com/ethereum/state-actor/internal/genesisartifact"
 	"github.com/ethereum/state-actor/internal/manifest"
 	"github.com/ethereum/state-actor/internal/progress"
 	"github.com/ethereum/state-actor/internal/sizecal"
@@ -89,6 +92,9 @@ func main() {
 	if len(os.Args) >= 2 && os.Args[1] == "reproduce" {
 		reproduce(os.Args[2:])
 		return
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "verify-artifact" {
+		os.Exit(verifyArtifact(os.Args[2:]))
 	}
 
 	flag.Parse()
@@ -584,6 +590,72 @@ func compositionFromPlan(plan *autofill.Plan) *manifest.Composition {
 		Giants:            plan.Giants,
 		GiantSlots:        plan.GiantSlots,
 	}
+}
+
+func verifyArtifact(args []string) int {
+	fs := flag.NewFlagSet("verify-artifact", flag.ExitOnError)
+	var opts genesisartifact.VerifyOptions
+	dir := fs.String("dir", "", "Artifact directory (required)")
+	hashFlag := func(name, usage string, dst **common.Hash) {
+		fs.Func(name, usage, func(s string) error {
+			b, err := decodeHex(s)
+			if err != nil {
+				return err
+			}
+			if len(b) != common.HashLength {
+				return fmt.Errorf("%d bytes, want %d", len(b), common.HashLength)
+			}
+			h := common.Hash(b)
+			*dst = &h
+			return nil
+		})
+	}
+	hashFlag("block-hash", "Expected block-0 hash, from a source other than the artifact", &opts.BlockHash)
+	hashFlag("config-digest", "Expected configDigest, from a source other than the artifact", &opts.ConfigDigest)
+	fs.BoolVar(&opts.RequireAnchor, "require-anchor", false, "Refuse an artifact unless both expected values are given")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "Usage: state-actor verify-artifact --dir <artifact-dir> [--block-hash <hex>] [--config-digest <hex>] [--require-anchor]")
+		fs.PrintDefaults()
+	}
+	_ = fs.Parse(args)
+	if *dir == "" || fs.NArg() > 0 {
+		fs.Usage()
+		return 2
+	}
+
+	report, err := genesisartifact.Verify(context.Background(), *dir, opts)
+	var violation *genesisartifact.Violation
+	if err != nil && !errors.As(err, &violation) {
+		fmt.Fprintf(os.Stderr, "verify-artifact: %v\n", err)
+		return 2
+	}
+	fmt.Printf("=== Artifact Verification ===\n")
+	fmt.Printf("Directory:         %s\n", *dir)
+	if violation != nil {
+		fmt.Printf("Verdict:           invalid\n")
+		fmt.Printf("Check:             %d\n", violation.Check)
+		fmt.Printf("File:              %s\n", violation.File)
+		fmt.Printf("Offset:            %d\n", violation.Offset)
+		fmt.Printf("Reason:            %s\n", violation.Reason)
+		return 1
+	}
+	anchor := "unanchored"
+	if report.Anchored {
+		anchor = "anchored"
+	}
+	fmt.Printf("Verdict:           valid\n")
+	fmt.Printf("State Root:        %s\n", report.StateRoot.Hex())
+	fmt.Printf("Block Hash:        %s\n", report.BlockHash.Hex())
+	fmt.Printf("Config Digest:     %s\n", report.ConfigDigest.Hex())
+	fmt.Printf("Accounts:          %d\n", report.Accounts)
+	fmt.Printf("Storage Slots:     %d\n", report.Slots)
+	fmt.Printf("Codes:             %d\n", report.Codes)
+	fmt.Printf("Anchor:            %s\n", anchor)
+	if report.Refused {
+		fmt.Printf("Import:            refused, an anchor is required\n")
+		return 1
+	}
+	return 0
 }
 
 // reproduce regenerates a prior run from its state-actor-manifest.json into a
