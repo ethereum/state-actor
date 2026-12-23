@@ -254,6 +254,17 @@ func TestSlotRecords(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestSlotOrderIsPerAccount(t *testing.T) {
+	w, err := ga.NewPartWriter(io.Discard, 0)
+	require.NoError(t, err)
+	require.NoError(t, w.Account(at(0, 1), withSlots(1)))
+	require.NoError(t, w.Slot(at(9, 0), one, one))
+	require.NoError(t, w.Account(at(0, 2), withSlots(1)))
+	require.NoError(t, w.Slot(at(1, 0), one, one))
+	_, err = w.Close()
+	require.NoError(t, err)
+}
+
 func TestCodeRefusals(t *testing.T) {
 	short := []byte{0x60}
 	shortHash := crypto.Keccak256Hash(short)
@@ -390,6 +401,10 @@ func (f *failOnce) Write(p []byte) (int, error) {
 func TestPartWriteError(t *testing.T) {
 	for failed := range 5 {
 		w, err := ga.NewPartWriter(&failOnce{after: failed}, 0)
+		if failed == 0 {
+			require.ErrorIs(t, err, errDisk, "header write")
+			require.Nil(t, w)
+		}
 		if err == nil {
 			err = w.Account(at(0, 0), withSlots(1))
 			if err == nil {
@@ -406,6 +421,10 @@ func TestCodeWriteError(t *testing.T) {
 	code := []byte{0x60}
 	for failed := range 5 {
 		w, err := ga.NewCodeWriter(&failOnce{after: failed})
+		if failed == 0 {
+			require.ErrorIs(t, err, errDisk, "header write")
+			require.Nil(t, w)
+		}
 		if err == nil {
 			err = w.Code(crypto.Keccak256Hash(code), code)
 			_, closeErr := w.Close()
