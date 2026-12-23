@@ -24,9 +24,9 @@ into `cfg.DBPath` from the same `generator.Config` that the client writers take.
 ## What is refused, and when
 
 A run can take hours, so these fail before the first account is drawn and before anything is created: the trie mode,
-a repeated `PreAlloc` address, `cfg.Validate`, a nil account, a double storage source, an artifact file that already
-exists, a chain config or header that the format does not admit, and a `generator` value that the manifest cannot
-hold, such as an argument that is not valid UTF-8.
+a repeated `PreAlloc` address, `cfg.Validate`, a `PreAlloc` entity whose code the config does not hold, a nil account,
+a double storage source, an artifact file that already exists, a chain config or header that the format does not
+admit, and a `generator` value that the manifest cannot hold, such as an argument that is not valid UTF-8.
 
 While the accounts are collected: an empty account, oversized code, a wrong `CodeHash`, a repeated key in a drawn
 contract. While the parts are written: two accounts with one address, a repeated key in a `PreAlloc` iterator, a
@@ -37,9 +37,13 @@ canonical form, and its claims match its content.
 
 ## Files and failure
 
-Every file is created with `O_EXCL`; an existing artifact file is never overwritten. `manifest.json` is written last,
-as `manifest.json.tmp` and then renamed, so a directory without it is not an artifact. A failed or canceled run leaves
-the files it wrote; delete the directory before a new run.
+Every file is created with `O_EXCL`; an existing artifact file is never overwritten. `manifest.json` is created last
+and written in one pass. A directory without it, or with a cut-off one, is not an artifact: a cut-off JSON object is
+never valid JSON. A failed or canceled run leaves the files it wrote; delete the directory before a new run.
+
+## Stats
+
+`StorageSlotsCreated` counts the slots of `PreAlloc` iterators too, which the geth writer leaves out.
 
 ## Temporary disk and memory
 

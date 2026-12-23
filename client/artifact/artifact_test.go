@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ethereum/state-actor/client/artifact"
+	"github.com/ethereum/state-actor/client/geth"
 	"github.com/ethereum/state-actor/generator"
 	"github.com/ethereum/state-actor/genesis"
 	"github.com/ethereum/state-actor/internal/autofill"
@@ -381,7 +382,7 @@ func refused(t *testing.T, cfg generator.Config, want string) error {
 	if list, readErr := os.ReadDir(cfg.DBPath); readErr == nil {
 		for _, e := range list {
 			require.False(t, e.IsDir(), "%s is left behind", e.Name())
-			require.NotContains(t, []string{ga.ManifestName, ga.ManifestName + ".tmp"}, e.Name())
+			require.NotEqual(t, ga.ManifestName, e.Name())
 		}
 	}
 	return err
@@ -504,7 +505,7 @@ func TestPopulateRefusals(t *testing.T) {
 			edit(&cfg)
 			stats := run(t, cfg)
 			r := verified(t, cfg, "prague", stats.StateRoot)
-			require.Equal(t, uint64(len(cfg.GenesisAccounts)), r.Accounts)
+			require.Equal(t, uint64(len(cfg.GenesisAccounts)+len(cfg.PreAlloc)), r.Accounts)
 			require.Equal(t, slots[label], r.Slots)
 		})
 	}
@@ -554,7 +555,7 @@ func TestPopulateRedrawsAGenesisAddress(t *testing.T) {
 }
 
 func TestPopulateKeepsExistingFiles(t *testing.T) {
-	for _, name := range append(ga.DataNames(), ga.ManifestName, ga.ManifestName+".tmp") {
+	for _, name := range append(ga.DataNames(), ga.ManifestName) {
 		t.Run(name, func(t *testing.T) {
 			cfg := small(t)
 			require.NoError(t, os.MkdirAll(cfg.DBPath, 0o755))
@@ -659,6 +660,19 @@ func TestPopulateCanceled(t *testing.T) {
 		})
 	}
 
+	t.Run("in the code file", func(t *testing.T) {
+		cfg := small(t)
+		cfg.GenesisCode = map[common.Address][]byte{address(1): {0x60}}
+		ctx := hook{Context: context.Background(), err: func() error {
+			if info, err := os.Stat(filepath.Join(cfg.DBPath, "code.bin")); err == nil && info.Size() == 0 {
+				return context.Canceled
+			}
+			return nil
+		}}
+		_, err := populate(ctx, cfg)
+		require.ErrorIs(t, err, context.Canceled)
+		require.NoFileExists(t, filepath.Join(cfg.DBPath, ga.ManifestName))
+	})
 	t.Run("between accounts", func(t *testing.T) {
 		cfg := small(t)
 		accounts(&cfg, 20)
@@ -688,5 +702,126 @@ func TestPopulateCanceled(t *testing.T) {
 		_, err := populate(ctx, cfg)
 		require.ErrorIs(t, err, context.Canceled)
 		require.Less(t, yielded, 2000)
+		for _, name := range entries(t, cfg.DBPath) {
+			require.NotContains(t, name, "streamsort", "the store of a failed drain is left behind")
+		}
 	})
+}
+
+func TestConfigCanBeReused(t *testing.T) {
+	code := []byte{0x60, 0x01}
+	for name, codeHash := range map[string][]byte{"no CodeHash claim": nil, "right CodeHash claim": crypto.Keccak256(code)} {
+		t.Run(name, func(t *testing.T) {
+			cfg := small(t)
+			acc := account(1, new(uint256.Int))
+			acc.CodeHash = codeHash
+			cfg.PreAlloc = []templates.PreAllocEntity{prealloc(2, acc, code, nil)}
+			first := run(t, cfg)
+			cfg.DBPath = target(t)
+			second, err := populate(context.Background(), cfg)
+			require.NoError(t, err, "the second run of one config is refused")
+			require.Equal(t, first.StateRoot, second.StateRoot, "the second run of one config lost the PreAlloc code")
+		})
+	}
+}
+
+func TestSharedPointerKeepsCode(t *testing.T) {
+	code := []byte{0x60, 0x01}
+	cfg := small(t)
+	acc := account(1, new(uint256.Int))
+	cfg.GenesisAccounts[address(2)] = acc
+	cfg.PreAlloc = []templates.PreAllocEntity{prealloc(2, acc, code, pairs([2]common.Hash{word(1), word(1)}))}
+	if _, err := populate(context.Background(), cfg); err != nil {
+		return
+	}
+	r, err := ga.Verify(context.Background(), cfg.DBPath, ga.VerifyOptions{})
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), r.Slots)
+	require.Equal(t, uint64(1), r.Codes, "Populate returned no error, kept the entity's storage and dropped its code")
+}
+
+func TestManifestIsNotOverwritten(t *testing.T) {
+	cfg := small(t)
+	path := filepath.Join(cfg.DBPath, ga.ManifestName)
+	cfg.PreAlloc = []templates.PreAllocEntity{prealloc(2, account(1, nil), nil, func(yield func(common.Hash, common.Hash) bool) {
+		require.NoError(t, os.WriteFile(path, []byte("mine"), 0o600))
+		yield(word(1), word(1))
+	})}
+	_, runErr := populate(context.Background(), cfg)
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "mine", string(got[:min(len(got), 28)]), "an existing manifest.json was replaced, Populate error: %v", runErr)
+}
+
+func TestStatsMatchGeth(t *testing.T) {
+	config := func() generator.Config {
+		return generator.Config{DBPath: target(t), PreAlloc: []templates.PreAllocEntity{
+			prealloc(2, account(1, new(uint256.Int)), nil, pairs([2]common.Hash{word(1), word(1)})),
+		}}
+	}
+	want, err := geth.Populate(context.Background(), config(), geth.Options{})
+	require.NoError(t, err)
+	got := run(t, config())
+	require.Equal(t, want.StateRoot, got.StateRoot)
+	require.Equal(t, [2]int{want.AccountsCreated, want.ContractsCreated}, [2]int{got.AccountsCreated, got.ContractsCreated},
+		"{AccountsCreated, ContractsCreated} of an account with streamed storage and no code")
+}
+
+func TestValidatedConfigIsAccepted(t *testing.T) {
+	code, lazy := []byte{0x60, 0x01}, []byte{0x60, 0x02}
+	cfg := small(t)
+	cfg.PreAlloc = []templates.PreAllocEntity{
+		prealloc(2, account(1, new(uint256.Int)), code, nil),
+		{Address: address(3), Account: account(1, new(uint256.Int)), LazyCode: &templates.LazyCode{Size: len(lazy), Make: func() []byte { return bytes.Clone(lazy) }}},
+	}
+	require.NoError(t, cfg.Validate())
+	stats := run(t, cfg)
+	require.Equal(t, uint64(2), verified(t, cfg, "prague", stats.StateRoot).Codes)
+}
+
+func TestForeignCodeAtAPreAllocAddressIsRefused(t *testing.T) {
+	lazy := func() *templates.LazyCode {
+		return &templates.LazyCode{Size: 1, Make: func() []byte { return []byte{0x60} }}
+	}
+	for name, edit := range map[string]func(cfg *generator.Config){
+		"other code": func(cfg *generator.Config) {
+			cfg.GenesisAccounts[address(2)] = cfg.PreAlloc[0].Account
+			cfg.PreAlloc[0].Code = []byte{0x60}
+			cfg.GenesisCode = map[common.Address][]byte{address(2): {0x61}}
+		},
+		"code where the entity has none": func(cfg *generator.Config) {
+			cfg.GenesisCode = map[common.Address][]byte{address(2): {0x61}}
+		},
+		"lazy code of an entity that is skipped": func(cfg *generator.Config) {
+			cfg.GenesisAccounts[address(2)] = cfg.PreAlloc[0].Account
+			cfg.PreAlloc[0].LazyCode = lazy()
+		},
+		"other lazy code": func(cfg *generator.Config) {
+			cfg.GenesisAccounts[address(2)] = cfg.PreAlloc[0].Account
+			cfg.PreAlloc[0].LazyCode = lazy()
+			cfg.GenesisLazyCode = map[common.Address]*templates.LazyCode{address(2): lazy()}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := small(t)
+			cfg.PreAlloc = []templates.PreAllocEntity{prealloc(2, account(1, new(uint256.Int)), nil, nil)}
+			edit(&cfg)
+			refused(t, cfg, "account "+address(2).Hex()+": the config does not hold the code of PreAlloc[0]")
+			require.NoDirExists(t, cfg.DBPath)
+		})
+	}
+}
+
+func TestPopulateLeavesTheCallersMaps(t *testing.T) {
+	lazy := &templates.LazyCode{Size: 1, Make: func() []byte { return []byte{0x61} }}
+	cfg := small(t)
+	cfg.GenesisCode, cfg.GenesisLazyCode = map[common.Address][]byte{}, map[common.Address]*templates.LazyCode{}
+	cfg.PreAlloc = []templates.PreAllocEntity{
+		prealloc(2, account(1, nil), []byte{0x60}, nil),
+		{Address: address(3), Account: account(1, nil), LazyCode: lazy},
+	}
+	run(t, cfg)
+	require.Len(t, cfg.GenesisAccounts, 1)
+	require.Empty(t, cfg.GenesisCode)
+	require.Empty(t, cfg.GenesisLazyCode)
 }

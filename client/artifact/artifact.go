@@ -34,9 +34,8 @@ import (
 )
 
 const (
-	manifestTemp = ga.ManifestName + ".tmp"
-	framing      = 32
-	cancelEvery  = 1024
+	framing     = 32
+	cancelEvery = 1024
 )
 
 type Options struct {
@@ -136,8 +135,16 @@ func preflight(cfg *generator.Config, g *genesis.Genesis, opts Options) (*ga.Man
 		}
 		seen[pe.Address] = true
 	}
+	cfg.GenesisAccounts = maps.Clone(cfg.GenesisAccounts)
+	cfg.GenesisCode = maps.Clone(cfg.GenesisCode)
+	cfg.GenesisLazyCode = maps.Clone(cfg.GenesisLazyCode)
 	if err := cfg.Validate(); err != nil {
 		return nil, err
+	}
+	for i, pe := range cfg.PreAlloc {
+		if !bytes.Equal(cfg.GenesisCode[pe.Address], pe.Code) || cfg.GenesisLazyCode[pe.Address] != pe.LazyCode {
+			return nil, fmt.Errorf("account %s: the config does not hold the code of PreAlloc[%d] for the address", pe.Address, i)
+		}
 	}
 	for _, addr := range addresses(cfg.GenesisAccounts) {
 		if cfg.GenesisAccounts[addr] == nil {
@@ -152,7 +159,7 @@ func preflight(cfg *generator.Config, g *genesis.Genesis, opts Options) (*ga.Man
 	if cfg.DBPath == "" {
 		return nil, errors.New("no artifact directory")
 	}
-	for _, name := range append(ga.DataNames(), ga.ManifestName, manifestTemp) {
+	for _, name := range append(ga.DataNames(), ga.ManifestName) {
 		path := filepath.Join(cfg.DBPath, name)
 		switch _, err := os.Lstat(path); {
 		case err == nil:
@@ -287,7 +294,7 @@ func (p *producer) addGenesis(addr common.Address) error {
 	for key, value := range p.cfg.GenesisStorage[addr] {
 		r.slots = append(r.slots, slot{key: key, value: value})
 	}
-	if len(code) == 0 && len(r.slots) == 0 && !streamed {
+	if len(code) == 0 && len(r.slots) == 0 {
 		p.stats.AccountsCreated++
 	} else {
 		p.stats.ContractsCreated++
@@ -343,6 +350,9 @@ func (p *producer) writeCodes(name string) (ga.FileSum, error) {
 		return ga.FileSum{}, err
 	}
 	if err := p.codes.Iterate(func(hash, code []byte) error {
+		if err := p.ctx.Err(); err != nil {
+			return err
+		}
 		return w.Code(common.BytesToHash(hash), code)
 	}); err != nil {
 		return ga.FileSum{}, err
@@ -557,7 +567,7 @@ func (p *producer) writeManifest(m *ga.Manifest) error {
 	if err != nil {
 		return err
 	}
-	out, err := p.create(manifestTemp)
+	out, err := p.create(ga.ManifestName)
 	if err != nil {
 		return err
 	}
@@ -565,8 +575,5 @@ func (p *producer) writeManifest(m *ga.Manifest) error {
 	if _, err := out.Write(raw); err != nil {
 		return err
 	}
-	if err := out.close(); err != nil {
-		return err
-	}
-	return os.Rename(filepath.Join(p.cfg.DBPath, manifestTemp), filepath.Join(p.cfg.DBPath, ga.ManifestName))
+	return out.close()
 }
