@@ -219,9 +219,9 @@ not call `Verify`, so the expected verdicts do not come from the code under test
 version, no map order. `-archive <file>` writes the directory as a tar with fixed metadata and prints keccak256 of its
 bytes.
 
-- [ ] the generator and the checked-in fixture, at most 1 MiB in total
-- [ ] a test that regenerates the fixture into a temporary directory and compares it byte for byte with testdata
-- [ ] a test that runs `Verify` on every positive, rejection and anchor case; a rejection must report the check that
+- [x] the generator and the checked-in fixture, at most 1 MiB in total
+- [x] a test that regenerates the fixture into a temporary directory and compares it byte for byte with testdata
+- [x] a test that runs `Verify` on every positive, rejection and anchor case; a rejection must report the check that
       the case names, or the case lists the other check that the spec allows, with the reason in `change`
-- [ ] a test that every check, 1 to 8, and every example in the rejection list of spec section 11 has a case
-- [ ] a `producer.json` test against `Populate`
+- [x] a test that every check, 1 to 8, and every example in the rejection list of spec section 11 has a case
+- [x] a `producer.json` test against `Populate`
