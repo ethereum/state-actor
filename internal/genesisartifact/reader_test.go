@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"io/fs"
@@ -459,6 +460,8 @@ func TestVerifyRejections(t *testing.T) {
 		{"configDigest", func(a *artifact) { a.manifest["configDigest"] = common.Hash{1}.Hex() }, 1, "manifest.json", -1, "is not the digest"},
 		{"header", func(a *artifact) { a.header()["logsBloom"] = "0x" + strings.Repeat("11", 256) }, 1, "manifest.json", -1, "header.logsBloom: "},
 
+		{"empty account with slots", with(contract+eoaAddr+"00 00 00 0101"+entry0, 2, 3), 3, p6, 141, "is empty"},
+		{"codeCount above body/35", withCodes(record(bytes.Repeat([]byte{0x5b}, 35)), 2, 0), 2, code, 81, "codeCount 2 does not fit 101 bytes"},
 		{"part magic", patch(p6, 0, 'X'), 2, p6, 0, `magic "XTHSTATE" is not "ETHSTATE"`},
 		{"code magic in a part", patch(p6, 0, []byte("ETHCODES")...), 2, p6, 0, "magic"},
 		{"part magic in the code file", patch(code, 0, []byte("ETHSTATE")...), 2, code, 0, `is not "ETHCODES"`},
@@ -596,7 +599,7 @@ func TestVerifySizeChange(t *testing.T) {
 		size int64
 		want string
 	}{
-		"shorter":            {"code.bin", 20, "read code.bin: "},
+		"shorter":            {"code.bin", 20, "code.bin: size changed from 71 to 20"},
 		"longer code file":   {"code.bin", 72, "code.bin: size changed from 71 to 72"},
 		"longer part":        {"state.6.bin", 200, "state.6.bin: size changed from 194 to 200"},
 		"shorter part later": {"state.f.bin", 31, "state.f.bin: size changed from 32 to 31"},
@@ -646,4 +649,93 @@ func TestVerifyCanceled(t *testing.T) {
 	r, err = ga.Verify(mid, a.write(t), ga.VerifyOptions{})
 	require.ErrorIs(t, err, context.Canceled)
 	require.Nil(t, r)
+}
+
+func TestVerifyEntryNamesAreExact(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.CopyFS(dir, os.DirFS(vector(t).write(t))))
+	require.NoError(t, os.Rename(filepath.Join(dir, "state.a.bin"), filepath.Join(dir, "state.A.bin")))
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	require.NotContains(t, names, "state.a.bin")
+
+	r, err := verify(t, dir, ga.VerifyOptions{})
+	require.Errorf(t, err, "the directory holds state.A.bin and no state.a.bin, the report is %+v", r)
+	violation(t, dir, ga.VerifyOptions{}, 1, "state.a.bin", -1, "missing")
+}
+
+func TestVerifyShrunkFileIsNoVerdict(t *testing.T) {
+	const slot2 = "0000000000000000000000000000000000000000000000000000000000000002"
+	shorter := part(t, eoaAddr+"0101 080de0b6b3a7640000 00 0103"+entry0+slot2+"0101"+slot1+"0101", 1, 3)
+	require.Len(t, shorter, 168)
+	dir := vector(t).write(t)
+	ctx := &hook{Context: context.Background(), on: 2, do: func() error {
+		return os.WriteFile(filepath.Join(dir, "state.6.bin"), shorter, 0o600)
+	}}
+	r, err := ga.Verify(ctx, dir, ga.VerifyOptions{})
+	require.Error(t, err)
+	require.Nil(t, r)
+	var v *ga.Violation
+	require.Falsef(t, errors.As(err, &v), "state.6.bin shrank from 194 to 168 bytes during the read, the verdict is %v", err)
+}
+
+func TestVerifyAcceptsCodeWithoutNonceOrBalance(t *testing.T) {
+	for label, tail := range map[string]struct{ kind, code string }{
+		"code":       {"01" + codeHashHex + "0105", codeRecord},
+		"delegation": {"02" + strings.Repeat("22", 20), ""},
+	} {
+		t.Run(label, func(t *testing.T) {
+			a := vector(t)
+			a.put("state.6.bin", part(t, eoaAddr+"00 00"+tail.kind+"00", 1, 0))
+			if tail.code == "" {
+				a.put("code.bin", codes(t, "", 0, 0))
+			}
+			a.header()["stateRoot"] = common.Hash{}.Hex()
+			delete(a.header(), "hash")
+			r, err := verify(t, a.write(t), ga.VerifyOptions{})
+			require.NoError(t, err)
+			require.Equal(t, uint64(1), r.Accounts)
+		})
+	}
+}
+
+func TestVerifyCanceledBetweenEntries(t *testing.T) {
+	canceled := func(t *testing.T, a *artifact, call int) {
+		t.Helper()
+		ctx := &hook{Context: context.Background(), on: call, do: func() error { return context.Canceled }}
+		r, err := ga.Verify(ctx, a.write(t), ga.VerifyOptions{})
+		require.ErrorIs(t, err, context.Canceled)
+		require.Nil(t, r)
+	}
+	t.Run("in the code file", func(t *testing.T) {
+		a := vector(t)
+		a.put("state.6.bin", part(t, "", 0, 0))
+		canceled(t, a, 2)
+	})
+	t.Run("between accounts without slots", func(t *testing.T) {
+		var owners []common.Address
+		for i := 0; len(owners) < 1100; i++ {
+			owner := common.BigToAddress(uint256.NewInt(uint64(i)).ToBig())
+			if crypto.Keccak256(owner[:])[0]>>4 == 6 {
+				owners = append(owners, owner)
+			}
+		}
+		key := func(a common.Address) common.Hash { return crypto.Keccak256Hash(a[:]) }
+		var buf bytes.Buffer
+		w, err := ga.NewPartWriter(&buf, 6)
+		require.NoError(t, err)
+		for _, owner := range hashed(owners, key) {
+			require.NoError(t, w.Account(key(owner), ga.Account{Address: owner, Nonce: 1}))
+		}
+		_, err = w.Close()
+		require.NoError(t, err)
+		a := vector(t)
+		a.put("state.6.bin", buf.Bytes())
+		a.put("code.bin", codes(t, "", 0, 0))
+		canceled(t, a, 3)
+	})
 }

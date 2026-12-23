@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"hash"
 	"hash/crc32"
@@ -86,11 +85,11 @@ func Verify(ctx context.Context, dir string, o VerifyOptions) (*Report, error) {
 		storage: trie.NewStackTrie(nil),
 	}
 	if err := v.codeFile(files[0]); err != nil {
-		return nil, err
+		return nil, cmp.Or(files[0].sameSize(), err)
 	}
 	for i, d := range files[1:] {
 		if err := v.part(d, byte(i)); err != nil {
-			return nil, err
+			return nil, cmp.Or(d.sameSize(), err)
 		}
 	}
 	if v.badRef != nil {
@@ -145,12 +144,17 @@ func readManifest(dir string) (*Manifest, error) {
 	invalid := func(name, reason string) error {
 		return &Violation{Check: 1, File: name, Offset: -1, Reason: reason}
 	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
 	sizes := map[string]uint64{}
 	for _, name := range append(DataNames(), ManifestName) {
+		if !slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == name }) {
+			return nil, invalid(name, "missing")
+		}
 		info, err := os.Lstat(filepath.Join(dir, name))
 		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			return nil, invalid(name, "missing")
 		case err != nil:
 			return nil, err
 		case !info.Mode().IsRegular():
