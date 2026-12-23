@@ -216,7 +216,7 @@ Direction:
 
 Direction: the generator builds artifacts with the writers of Task 1 and 2 and edits bytes for the rejections. It does
 not call `Verify`, so the expected verdicts do not come from the code under test. Output is deterministic: no time, no
-version, no map order. `-archive <file>` writes the directory as a tar with fixed metadata and prints keccak256 of its
+version, no map order. `-archive <file>` writes the generated files and `README.md` as a tar with fixed metadata and prints keccak256 of its
 bytes.
 
 - [x] the generator and the checked-in fixture, at most 2 MiB in total

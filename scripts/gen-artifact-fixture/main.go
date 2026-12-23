@@ -24,7 +24,7 @@ const fixtureDir = "internal/genesisartifact/testdata/conformance"
 
 func main() {
 	out := flag.String("out", fixtureDir, "fixture directory")
-	archive := flag.String("archive", "", "also write the fixture directory as a tar to this file")
+	archive := flag.String("archive", "", "also write the fixture files and README.md as a tar to this file")
 	flag.Parse()
 	if err := run(*out, *archive, os.Stdout); err != nil {
 		log.Fatal(err)

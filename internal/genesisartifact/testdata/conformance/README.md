@@ -4,7 +4,7 @@ Test data for readers and producers of [the genesis state artifact](../../../../
 a draft and can change. A JSON parser and a hex decoder are all that a test needs. Data is `0x` and hex digits.
 
 `go run ./scripts/gen-artifact-fixture` writes every file here except this one. With `-archive <file>` it also writes
-this directory as a tar and prints the keccak256 of the archive bytes. Do not edit the files by hand.
+a tar of those files and this one, and prints the keccak256 of the archive bytes. Do not edit the other files by hand.
 
 ## Files
 
