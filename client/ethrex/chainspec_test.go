@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ethereum/go-ethereum/common/hexutil"
+
 	"github.com/ethereum/state-actor/client/ethrex"
 	"github.com/ethereum/state-actor/genesis"
 )
@@ -188,5 +190,43 @@ func TestStoreDir(t *testing.T) {
 	// nil genesis falls back to the buildGenesisJSON default chain id (1337).
 	if got, want := ethrex.StoreDir("/data", nil), filepath.Join("/data", "chain-1337"); got != want {
 		t.Errorf("StoreDir(nil) = %q, want %q", got, want)
+	}
+}
+
+// TestWriteGenesisSidecarBaseFee pins that a non-default base fee reaches the
+// sidecar, 0 included, and that the default stays out of it. The e2e suite
+// can't catch a dropped field: ethrex boots with --skip-genesis-validation
+// and serves the header stored in the datadir.
+func TestWriteGenesisSidecarBaseFee(t *testing.T) {
+	for _, tc := range []struct {
+		baseFee *big.Int
+		want    any
+	}{
+		{big.NewInt(0), "0x0"},
+		{big.NewInt(7), "0x7"},
+		{nil, nil}, // BuildSynthetic's 1 gwei: omitted, as before --base-fee
+	} {
+		g, err := genesis.BuildSynthetic("amsterdam", big.NewInt(1337), 0x17d7840, 0, nil)
+		if err != nil {
+			t.Fatalf("BuildSynthetic: %v", err)
+		}
+		if tc.baseFee != nil {
+			g.BaseFee = (*hexutil.Big)(tc.baseFee)
+		}
+		dir := t.TempDir()
+		if err := ethrex.WriteGenesisSidecar(dir, g); err != nil {
+			t.Fatalf("WriteGenesisSidecar: %v", err)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "ethrex-genesis.json"))
+		if err != nil {
+			t.Fatalf("read ethrex-genesis.json: %v", err)
+		}
+		var parsed map[string]any
+		if err := json.Unmarshal(data, &parsed); err != nil {
+			t.Fatalf("unmarshal genesis sidecar: %v", err)
+		}
+		if got := parsed["baseFeePerGas"]; got != tc.want {
+			t.Errorf("base fee %v: baseFeePerGas = %#v; want %#v", tc.baseFee, got, tc.want)
+		}
 	}
 }

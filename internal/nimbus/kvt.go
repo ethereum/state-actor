@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core/types"
 )
 
 // KvtGen row keys (execution_chain/db/storage_types.nim). DbKey.toOpenArray
@@ -15,8 +16,8 @@ const (
 	kindBlockNumberToHash byte = 1
 	kindBlockHashToScore  byte = 2
 	kindCanonicalHeadHash byte = 4
-	kindContractHash      byte = 6
 	kindFcuNumAndHash     byte = 8
+	kindContractCode      byte = 20 // replaces the legacy contractHash = 6 (raw code)
 )
 
 // FCU record indexes for KeyFcu (db/fcu_db.nim).
@@ -55,9 +56,47 @@ func KeyScore(h common.Hash) []byte { return hashKey(kindBlockHashToScore, h) }
 // as "database already initialised".
 var KeyCanonicalHead = []byte{kindCanonicalHeadHash, 0x00}
 
-// KeyCode → raw bytecode (not RLP) for codeHash. Never write an empty value:
-// Kvt treats it as a delete.
-func KeyCode(codeHash common.Hash) []byte { return hashKey(kindContractHash, codeHash) }
+// KeyCode → CodeRecord(code) for codeHash. Never write an empty value: Kvt
+// treats it as a delete.
+func KeyCode(codeHash common.Hash) []byte { return hashKey(kindContractCode, codeHash) }
+
+// Code record headers (core_db/core_apps.nim encodeCodeRecord).
+const (
+	codeOnlyRecord          byte = 0
+	codeWithJumpdestsRecord byte = 1
+)
+
+// CodeRecord is the KeyCode value nimbus's ledger writes for code
+// (persistCodeByHash with storedJumpdests): 0x01 ‖ code ‖ jumpdest bitmap,
+// or 0x00 ‖ code for an EIP-7702 delegation designator, which gets no
+// bitmap. Storing the bitmap spares nimbus from computing it when it loads
+// the code; nimbus validates JUMP targets against it as stored, so a wrong
+// bit is a consensus bug. code must be non-empty.
+func CodeRecord(code []byte) []byte {
+	if _, ok := types.ParseDelegation(code); ok {
+		return append([]byte{codeOnlyRecord}, code...)
+	}
+	n := len(code)
+	out := make([]byte, 1+n+(n+7)/8)
+	out[0] = codeWithJumpdestsRecord
+	copy(out[1:], code)
+	markJumpdests(out[1+n:], code)
+	return out
+}
+
+// markJumpdests sets bit i%8 of bitmap[i/8] for each JUMPDEST (0x5b) at
+// offset i that is an opcode, not PUSH1..PUSH32 data (code_bytes.nim
+// jumpdestBitmap). The bit order is LSB first, unlike geth's codeBitmap.
+func markJumpdests(bitmap, code []byte) {
+	for i := 0; i < len(code); i++ {
+		switch op := code[i]; {
+		case op == 0x5b:
+			bitmap[i>>3] |= 1 << (i & 7)
+		case op >= 0x60 && op <= 0x7f:
+			i += int(op) - 0x5f
+		}
+	}
+}
 
 // KeyFcu → FcuValue for FcuHead / FcuFinalized / FcuSafe.
 func KeyFcu(idx uint64) []byte { return u64Key(kindFcuNumAndHash, idx) }

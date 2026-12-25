@@ -329,7 +329,7 @@ docker run --rm \
 
 **Amsterdam.** With `--fork=amsterdam` the sidecar and `chain_data` carry `amsterdamTime: 0`, and the genesis header carries `blockAccessListHash` (EIP-7928) and `slotNumber = 0` (EIP-7843). Amsterdam gets no `blobSchedule` entry: ethrex uses the `osaka` entry (6/9), the same values that geth gives Amsterdam. To build blocks, send `engine_forkchoiceUpdatedV4`. Its payload attributes must include `slotNumber` and `targetGasLimit`. ethrex (≥ v20.0.0, execution-apis#796) rejects V4 attributes without `targetGasLimit` with `-38003 Invalid payload attributes`. geth accepts them without it.
 
-**Image pin.** `ghcr.io/lambdaclass/ethrex:30.0.0` (commit `80b774a`), the release that schedules Amsterdam on Sepolia (`1791294816`) and Hoodi. `ETHREX_IMAGE` overrides the pin. The on-disk format is the same as at the previous pin (`ethpandaops/ethrex:glamsterdam-devnet-7`, commit `80bcc71`): `schema_version` 4, the same 22 column families, and the JUMPDEST bitmap in `account_codes`. `internal/ethrex/testdata/gen/README.md` explains how to regenerate the golden fixture when the pin moves.
+**Image pin.** `statusim/nimbus-eth1:master-61ee072` (commit `61ee072f`). Use a nimbus-eth1 master build at or after `b0561af62` ("Store contract code with its jumpdest bitmap", #5228, Dec 4 2026): code rows use its `contractCode` (20) key kind, and older builds, including every release up to v0.4.5, look code up only under the legacy kind 6, so they boot but find no contract code. The Aristo format is the one commit `2f0ae87cd` ("Storage trie static vids", v0.4.2) introduced. `NIMBUS_IMAGE` overrides the pin in `TestE2ESuite` / `TestE2ESuiteAmsterdam` / `make test-nimbus-suite`. `internal/nimbus/testdata/gen/README.md` tells how to regenerate the golden fixture when the format changes.
 
 **Memory at boot.** ethrex's shared RocksDB block cache defaults to 12 GiB and holds index + bloom-filter blocks. The cache fills lazily, but on a large DB a memory-capped container can be OOM-killed as it fills — cap it with `--rocksdb.block-cache-size <bytes>` on memory-constrained hosts. Boot-side knob only; no bearing on the bytes state-actor writes.
 
@@ -394,15 +394,17 @@ docker run --rm \
 
 **On-disk layout:**
 
-- `/data/ecdb/` — the single RocksDB nimbus opens under its `--data-dir` (no flag for it): `AriVtx` holds every account- and storage-trie vertex in nimbus's Aristo format (static vertex IDs for the top 8 levels, dynamic IDs below, every branch carrying its Merkle key) plus the admin record under the empty key; `KvtGen` holds the genesis header / total difficulty / number→hash / fcuHead / canonical-head rows and `0x06‖codeHash → bytecode`; `KvtSync` and `default` are empty
+- `/data/ecdb/` — the single RocksDB nimbus opens under its `--data-dir` (no flag for it): `AriVtx` holds every account- and storage-trie vertex in nimbus's Aristo format (static vertex IDs for the top 8 levels, dynamic IDs below, every branch carrying its Merkle key) plus the admin record under the empty key; `KvtGen` holds the genesis header / total difficulty / number→hash / fcuHead / canonical-head rows and `0x14‖codeHash → code record` (`0x01‖code‖jumpdest bitmap`, or `0x00‖code` for an EIP-7702 delegation designator; nimbus-eth1 #5228's `contractCode` kind, so nimbus does not migrate code at startup); `KvtSync` and `default` are empty
 - `/data/nimbus-genesis.json` — Geth-style genesis with an EMPTY alloc; pass via `--network` when booting
+
+**`--base-fee=0` doesn't work with nimbus.** Nimbus serves a zero-base-fee genesis but rejects every later block with "Post EIP-1559 header expected to have base fee": `verifyEip1559Header` in nimbus-eth1 `execution_chain/core/gaslimit.nim` treats a base fee of 0 as missing. state-actor warns when `--client=nimbus` is combined with `--base-fee=0`. Keep the default base fee for nimbus datadirs until nimbus changes that check.
 
 **Boot path.** Nimbus rebuilds genesis from `--network`'s alloc on every start and refuses a datadir whose block-0 hash differs (`preventLoadingDataDirForTheWrongNetwork`). The sidecar's alloc is empty — the state lives in `AriVtx` and the real root is in the stored header — so boot with the hidden `--debug-rewrite-datadir-id` flag, which skips that check: the analogue of ethrex's `--skip-genesis-validation`. With block 0 present nimbus never rewrites genesis, `initializeDb` sees the canonical-head row and skips, and ForkedChain loads base = block 0 (a "Cannot find previous FC state" warning at boot is expected). Every branch ships with its Merkle key, so boot does not walk the state (no `Writing computeKey cache` line). Required boot flags (validated by the e2e suite):
 
 ```bash
 docker run -d --name nimbus --user 0:0 \
   -v /tmp/sa-nimbus:/data \
-  statusim/nimbus-eth1:v0.4.3 \
+  statusim/nimbus-eth1:master-61ee072 \
   executionClient \
   --data-dir=/data \
   --network=/data/nimbus-genesis.json \

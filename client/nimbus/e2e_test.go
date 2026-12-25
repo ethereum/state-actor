@@ -29,14 +29,13 @@ import (
 // pinnedNimbusImage is the upstream nimbus-eth1 image the e2e suite boots.
 // Override with NIMBUS_IMAGE=<ref>.
 //
-// v0.4.3 (commit 6e4d83c1) is a release that boots an Amsterdam genesis
-// (Sepolia spec; v0.4.2 scheduled the Sepolia activation). It contains commit
-// 2f0ae87cd ("Storage trie static vids (#4797)"), the last commit that changed
-// the Aristo on-disk format (static storage-trie vertex IDs, the AccLeaf
-// stoHint byte, the 0x7e SavedState trailer). internal/nimbus's codec and
-// internal/nimbus/testdata/genesis_dump.json come from 2f0ae87cd; v0.4.3
-// does not change that format. Move the pin and the fixture together.
-const pinnedNimbusImage = "statusim/nimbus-eth1:v0.4.3"
+// master-61ee072 (commit 61ee072f) contains b0561af62 ("Store contract code
+// with its jumpdest bitmap (#5228)"), which moved code to the contractCode
+// (20) key kind the writer uses; no release has it yet (v0.4.5 does not), and
+// older images do not read kind 20. The Aristo format is the one 2f0ae87cd
+// ("Storage trie static vids (#4797)") introduced. internal/nimbus/testdata/
+// genesis_dump.json comes from 61ee072f. Move the pin and the fixture together.
+const pinnedNimbusImage = "statusim/nimbus-eth1:master-61ee072"
 
 func nimbusImageRef() string {
 	if v := os.Getenv("NIMBUS_IMAGE"); v != "" {
@@ -102,6 +101,9 @@ func runE2ESuite(t *testing.T, fork string, engineFork engineapi.Fork) {
 		e2eBudget uint64 = 100 << 20
 	)
 
+	// Unlike the other clients' Amsterdam suites, this one keeps the default
+	// base fee: nimbus rejects every block whose base fee is 0 ("Post
+	// EIP-1559 header expected to have base fee", core/gaslimit.nim).
 	g, err := stategenesis.BuildSynthetic(fork, big.NewInt(1337), 60_000_000,
 		1_700_000_000, []byte{0xde, 0xad, 0xbe, 0xef})
 	if err != nil {

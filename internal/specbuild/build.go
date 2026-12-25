@@ -39,7 +39,8 @@ type Diagnostics struct {
 // Build translates a parsed Spec into the flat slice of PreAllocEntity
 // records each writer consumes. Per entity: resolve address → pick
 // template → validate parameters → Expand. Collisions across emitted
-// addresses (including synthesized) are rejected.
+// addresses (including synthesized) are rejected, and so is an entity
+// that expands to an empty account (nonce 0, balance 0, no code).
 func Build(s *spec.Spec, opts BuildOptions) ([]templates.PreAllocEntity, Diagnostics, error) {
 	var (
 		out  []templates.PreAllocEntity
@@ -98,6 +99,12 @@ func Build(s *spec.Spec, opts BuildOptions) ([]templates.PreAllocEntity, Diagnos
 		}
 
 		for _, pe := range expanded {
+			// Storage does not count: an account with slots only is still empty (EIP-161).
+			if pe.Account.Nonce == 0 && pe.Account.Balance.IsZero() && len(pe.Code) == 0 && pe.LazyCode == nil {
+				return nil, diag, fmt.Errorf(
+					"entities[%d] (template %s): %s is an empty account (nonce 0, balance 0, no code), which the genesis of a merged chain cannot hold (EIP-7523) — set a balance, a nonce or code",
+					i, tmpl.Name(), pe.Address.Hex())
+			}
 			key := strings.ToLower(pe.Address.Hex())
 			if prev, dup := seenAddrs[key]; dup {
 				return nil, diag, fmt.Errorf(

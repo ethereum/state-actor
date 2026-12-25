@@ -5,16 +5,18 @@ import (
 	"fmt"
 	"math/bits"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/holiman/uint256"
 )
 
-// Named runtime/initcode generators the create2_deploys and
-// create_preimage_deploys templates opt into via `code_pattern: <name>`.
-// The fork suffix is explicit because the layout depends on EIP-170's
-// MAX_CODE_SIZE, which EIP-7954 raises at Amsterdam.
+// Named runtime/initcode generators that templates opt into via
+// `code_pattern: <name>`. The fork suffix is explicit because the layout
+// depends on EIP-170's MAX_CODE_SIZE, which EIP-7954 raises at Amsterdam.
 const (
 	// 24576-byte runtime, byte-unique per contract: its own address is
 	// embedded at 0x2C..0x40. Entry `PUSH2 0x5FFF; JUMP` lands on the
@@ -437,6 +439,84 @@ func codePatternCode(
 		Size: len(runtime),
 		Make: func() []byte { return build(addr) },
 	}, hash
+}
+
+// plantedCode is the code a template plants at each address it derives:
+// the literal `code:`, shared, or the runtime of a `code_pattern:` at
+// `code_size:`, per address. The zero value plants no code.
+type plantedCode struct {
+	literal  []byte
+	pattern  string
+	codeSize uint64
+}
+
+// parsePlantedCode reads `code:`, `code_pattern:` and `code_size:`; with
+// neither `code:` nor `code_pattern:` it returns the zero value.
+func parsePlantedCode(params map[string]any) (plantedCode, error) {
+	_, hasCode := params["code"]
+	pattern, hasPattern := params["code_pattern"]
+	if _, has := params["code_size"]; has && !hasPattern {
+		return plantedCode{}, fmt.Errorf("`code_size` is only valid together with `code_pattern:`")
+	}
+	switch {
+	case hasCode && hasPattern:
+		return plantedCode{}, fmt.Errorf("set at most one of `code` or `code_pattern`")
+	case hasPattern:
+		name, ok := pattern.(string)
+		if !ok {
+			return plantedCode{}, fmt.Errorf("code_pattern must be a string (got %T)", pattern)
+		}
+		if !IsKnownCodePattern(name) {
+			return plantedCode{}, fmt.Errorf("unknown code_pattern %q (known: %s)",
+				name, strings.Join(knownCodePatterns, ", "))
+		}
+		codeSize, err := parseCodePatternCodeSize(params, name)
+		return plantedCode{pattern: name, codeSize: codeSize}, err
+	case hasCode:
+		code, err := ParseHexBytesParam(params["code"], "code")
+		if err == nil && len(code) == 0 {
+			err = fmt.Errorf("code must be non-empty")
+		}
+		return plantedCode{literal: code}, err
+	}
+	return plantedCode{}, nil
+}
+
+func (c plantedCode) isEmpty() bool { return c.literal == nil && c.pattern == "" }
+
+// accountMaker returns the function that makes the account at addr: with
+// the code and nonce 1, as a contract has (EIP-161), or without code and
+// with nonce 0.
+func (c plantedCode) accountMaker() (func(addr common.Address, balance *uint256.Int) PreAllocEntity, error) {
+	var build func(common.Address) []byte
+	if c.pattern != "" {
+		var err error
+		if build, err = codePatternRuntimeBuilder(c.pattern, c.codeSize); err != nil {
+			return nil, err
+		}
+	}
+	var nonce uint64
+	if !c.isEmpty() {
+		nonce = 1
+	}
+	literalHash := crypto.Keccak256Hash(c.literal) // the empty code hash without code
+	return func(addr common.Address, balance *uint256.Int) PreAllocEntity {
+		code, lazy, hash := c.literal, (*LazyCode)(nil), literalHash
+		if build != nil {
+			code, lazy, hash = codePatternCode(build, c.pattern, c.codeSize, addr)
+		}
+		return PreAllocEntity{
+			Address: addr,
+			Account: &types.StateAccount{
+				Nonce:    nonce,
+				Balance:  new(uint256.Int).Set(balance),
+				Root:     types.EmptyRootHash,
+				CodeHash: hash.Bytes(),
+			},
+			Code:     code,
+			LazyCode: lazy,
+		}
+	}, nil
 }
 
 // codePatternInitcodeFor returns the initcode CREATE2 derivation hashes.

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
 
 	"github.com/ethereum/state-actor/genesis"
@@ -151,5 +152,38 @@ func TestGenesisHeaderMatchesNimbusRebuild(t *testing.T) {
 func TestStoreDir(t *testing.T) {
 	if got := StoreDir("/data"); got != "/data/ecdb" {
 		t.Fatalf("StoreDir = %s", got)
+	}
+}
+
+// A non-default base fee reaches the sidecar, 0 included, and the default
+// stays out of it. The e2e suite can't catch a dropped field: nimbus runs it
+// on the default base fee, because it rejects blocks whose base fee is 0.
+func TestGenesisSidecarBaseFee(t *testing.T) {
+	for _, tc := range []struct {
+		baseFee *big.Int
+		want    any
+	}{
+		{big.NewInt(0), "0x0"},
+		{big.NewInt(7), "0x7"},
+		{nil, nil}, // BuildSynthetic's 1 gwei: omitted, as before --base-fee
+	} {
+		g, err := genesis.BuildSynthetic("amsterdam", big.NewInt(1337), 60_000_000, 0, nil)
+		if err != nil {
+			t.Fatalf("BuildSynthetic: %v", err)
+		}
+		if tc.baseFee != nil {
+			g.BaseFee = (*hexutil.Big)(tc.baseFee)
+		}
+		payload, err := BuildGenesisJSON(g)
+		if err != nil {
+			t.Fatalf("BuildGenesisJSON: %v", err)
+		}
+		var doc map[string]any
+		if err := json.Unmarshal(payload, &doc); err != nil {
+			t.Fatalf("sidecar is not JSON: %v", err)
+		}
+		if got := doc["baseFeePerGas"]; got != tc.want {
+			t.Errorf("base fee %v: baseFeePerGas = %#v; want %#v", tc.baseFee, got, tc.want)
+		}
 	}
 }

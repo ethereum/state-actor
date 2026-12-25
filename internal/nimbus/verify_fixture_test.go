@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/crypto"
 	gethrlp "github.com/ethereum/go-ethereum/rlp"
 )
 
@@ -59,8 +61,19 @@ func TestFixtureVerifies(t *testing.T) {
 				t.Fatalf("decode header: %v", err)
 			}
 			header = &h
-		case len(key) == 33 && key[0] == 0x06:
+		case len(key) == 33 && key[0] == 0x14: // contractCode (20)
 			codeRows++
+			// Split as core_apps.nim recordCodeLen does, then re-encode.
+			code := val[1:]
+			if val[0] == 0x01 {
+				code = val[1 : 1+(len(val)-1)*8/9]
+			}
+			if crypto.Keccak256Hash(code) != common.BytesToHash(key[1:]) {
+				t.Fatalf("code row %x: value %x does not hash to its key", key, val)
+			}
+			if got := CodeRecord(code); string(got) != string(val) {
+				t.Fatalf("code row %x:\n CodeRecord %x\n nimbus     %x", key, got, val)
+			}
 		}
 	}
 	if header == nil {

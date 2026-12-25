@@ -209,8 +209,8 @@ func TestArachnidFactoryNoConsumers(t *testing.T) {
 func TestNoCREATE2EntitiesAtAll(t *testing.T) {
 	s := &spec.Spec{Entities: []spec.Entity{
 		{
-			Kind:    spec.KindEOA,
-			Balance: nil,
+			Kind:  spec.KindEOA,
+			Nonce: 1,
 		},
 	}}
 	if _, _, err := Build(s, defaultOpts); err != nil {

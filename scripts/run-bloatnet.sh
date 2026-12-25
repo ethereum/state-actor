@@ -17,9 +17,9 @@ CLIENTS=${CLIENTS:-geth reth nethermind besu erigon ethrex nimbus}
 # ethrex image must include --skip-genesis-validation (lambdaclass/ethrex#6783).
 # Pin to a digest once a release ships it; :main is the post-merge interim tag.
 ETHREX_IMAGE=${ETHREX_IMAGE:-ghcr.io/lambdaclass/ethrex:main}
-# nimbus image must read the static-storage-vid Aristo format (nimbus-eth1
-# commit 2f0ae87cd or later); the pin matches client/nimbus/e2e_test.go.
-NIMBUS_IMAGE=${NIMBUS_IMAGE:-statusim/nimbus-eth1:master-2f0ae87}
+# nimbus image must read contractCode (kind 20) code rows (nimbus-eth1
+# b0561af62, #5228, or later); the pin matches client/nimbus/e2e_test.go.
+NIMBUS_IMAGE=${NIMBUS_IMAGE:-statusim/nimbus-eth1:master-61ee072}
 SPEC_TARGET_GB=${SPEC_TARGET_GB:-25}
 SPEC=$WORK/spec-bloatnet-${SPEC_TARGET_GB}gb.yaml
 SEED=${SEED:-42}

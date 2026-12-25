@@ -39,6 +39,7 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 )
 
 // Request is a JSON-RPC 2.0 request envelope.
@@ -284,6 +285,7 @@ type Block struct {
 	MixHash    common.Hash    `json:"mixHash"`
 	Miner      common.Address `json:"miner"` // coinbase / fee recipient
 	Difficulty string         `json:"difficulty"` // hex
+	BaseFee    *hexutil.Big   `json:"baseFeePerGas"` // nil before London
 }
 
 // BlockByNumber calls eth_getBlockByNumber(blockTag, false) and returns the

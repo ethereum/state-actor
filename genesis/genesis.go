@@ -134,6 +134,17 @@ func BuildSynthetic(fork string, chainID *big.Int, gasLimit uint64, timestamp ui
 	return g, nil
 }
 
+// BaseFeeOverride returns g.BaseFee as hex and true when it differs from
+// params.InitialBaseFee, the base fee clients assume for a London genesis
+// whose file omits baseFeePerGas. Sidecar writers that build their JSON by
+// hand emit the field only then, so default sidecars stay unchanged.
+func (g *Genesis) BaseFeeOverride() (string, bool) {
+	if g.BaseFee == nil || g.BaseFee.ToInt().Cmp(big.NewInt(params.InitialBaseFee)) == 0 {
+		return "", false
+	}
+	return g.BaseFee.String(), true
+}
+
 // ToStateAccounts converts the genesis alloc to types.StateAccount format
 // suitable for state generation.
 func (g *Genesis) ToStateAccounts() map[common.Address]*types.StateAccount {

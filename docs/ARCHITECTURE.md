@@ -110,7 +110,7 @@ State Actor generates Ethereum state in three phases:
 ### 1. Initialization
 
 State Actor synthesises a chainspec from CLI flags (`--chain-id`, `--fork`,
-`--gas-limit`, `--timestamp`, `--extra-data`) and optionally loads a YAML
+`--gas-limit`, `--timestamp`, `--extra-data`, `--base-fee`) and optionally loads a YAML
 state-spec via `--spec` (see [`SPEC.md`](SPEC.md)).
 
 ```go
@@ -323,7 +323,9 @@ in chunks on its worker pool), never materialized or sorted through a temp store
 `--account-model=mainnet` replaces the EOA draw with a census of mainnet
 accounts ([`internal/autofill/mainnet_account_table.go`](../internal/autofill/mainnet_account_table.go)):
 account class, nonce and balance size, and storage-less contract code; storage
-accounts and giants take the census's nonce/balance shape.
+accounts and giants take the census's nonce/balance shape. A plain EOA never
+draws a zero nonce with a zero balance: that is an empty account, which mainnet
+does not hold. Both census histograms stay exact.
 
 Spec-loaded entities (`--spec`) are separate: their distribution comes
 from the YAML schema (per-entity `approximate_size_bytes` resolved via
@@ -410,9 +412,9 @@ Today's client adapters:
   RocksDB (`ecdb`: `AriVtx` / `KvtGen` / `KvtSync` / `default`) with the
   Aristo vertex codec, vertex-ID scheme and Kvt keys in `internal/nimbus/`
   (verified byte-for-byte against a dump from nimbus's own genesis path,
-  and structurally by `internal/nimbus.VerifyState`). Pinned to the
-  `v0.4.3` release (Sepolia Amsterdam), which reads the on-disk format
-  that commit `2f0ae87` introduced.
+  and structurally by `internal/nimbus.VerifyState`). Pinned to
+  `statusim/nimbus-eth1:master-61ee072`: code rows use the `contractCode`
+  kind of nimbus-eth1 #5228 (`b0561af6`), which no release reads yet.
   Behind the `cgo_nimbus` build tag.
 
 The Nethermind adapter takes a different route from the others: instead of

@@ -9,21 +9,22 @@ storage format changes.
 ## Pinned commit
 
 ```
-status-im/nimbus-eth1 @ 2f0ae87cd   (image statusim/nimbus-eth1:master-2f0ae87)
+status-im/nimbus-eth1 @ 61ee072f   (image statusim/nimbus-eth1:master-61ee072)
 ```
 
-This commit ("Storage trie static vids", #4797) changed the on-disk format —
-static storage-trie vertex IDs, the AccLeaf `stoHint` byte, the `0x7e`
-SavedState trailer. v0.4.2 is the first release that contains it.
-
-The e2e boot image (`client/nimbus/e2e_test.go`) is `statusim/nimbus-eth1:v0.4.3`.
-The files listed below have the same on-disk layout at v0.4.3 as at
-`2f0ae87cd`, so this fixture stays valid. `internal/nimbus/doc.go` and this
-fixture carry the same format pin, and they move together.
+The e2e boot image (`client/nimbus/e2e_test.go`) is the same build. Two
+earlier commits set the format this fixture pins: `2f0ae87cd` ("Storage trie
+static vids", #4797, v0.4.2) for the Aristo records (static storage-trie
+vertex IDs, the AccLeaf `stoHint` byte, the `0x7e` SavedState trailer), and
+`b0561af62` ("Store contract code with its jumpdest bitmap", #5228, no
+release yet) for the code rows (`contractCode` = 20, `0x01 ‖ code ‖ jumpdest
+bitmap`). `internal/nimbus/doc.go` and this fixture carry the same format
+pin, and they move together.
 
 Regenerate when a new pin changes `aristo_blobify.nim` (vertex records, the
 admin record), `aristo_vid.nim` / `aristo_constants.nim` (vertex-ID scheme),
-`storage_types.nim` / `fcu_db.nim` (Kvt keys), or the column-family set.
+`storage_types.nim` / `fcu_db.nim` (Kvt keys), `core_db/core_apps.nim` /
+`evm/code_bytes.nim` (code records), or the column-family set.
 Re-review the codec in `internal/nimbus/` in the same commit.
 
 ## Steps
@@ -33,7 +34,7 @@ Re-review the codec in `internal/nimbus/` in the same commit.
    ```sh
    git clone https://github.com/status-im/nimbus-eth1
    cd nimbus-eth1
-   git checkout 2f0ae87cd
+   git checkout 61ee072f
    make -j"$(nproc)" update rocksdb
    ```
 

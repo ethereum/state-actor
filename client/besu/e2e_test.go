@@ -93,6 +93,11 @@ func runE2ESuite(t *testing.T, fork string, engineFork engineapi.Fork) {
 	if err != nil {
 		t.Fatalf("BuildSynthetic: %v", err)
 	}
+	if fork == "amsterdam" {
+		// The Amsterdam run also covers --base-fee=0: the client must
+		// report baseFeePerGas 0 and state-actor's genesis hash.
+		g.BaseFee.ToInt().SetInt64(0)
+	}
 
 	dd, cleanup := e2e.AcquireDatadir(t, "BESU")
 	defer cleanup()

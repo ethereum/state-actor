@@ -2,7 +2,40 @@
 
 ## Unreleased
 
+### Changed
+- **`--client=nimbus` writes code in nimbus-eth1's current format.**
+  nimbus-eth1 #5228 (`b0561af62`) moved contract code from key kind 6 (raw
+  code) to kind 20 with a record header, and master migrates every kind-6
+  row at startup, which took minutes on large datadirs. The writer now
+  stores `0x01 ‖ code ‖ jumpdest bitmap`, the record nimbus writes itself,
+  or `0x00 ‖ code` for EIP-7702 delegation designators, so nimbus neither
+  migrates nor recomputes the bitmap. Nimbus before #5228, including every
+  release up to v0.4.5, cannot find code in the new datadirs. The e2e suites
+  move from `statusim/nimbus-eth1:v0.4.3` to `master-61ee072`, and the
+  golden dump is regenerated there.
+
 ### Added
+- **`--base-fee` sets the genesis base fee** in wei (default 1 gwei, as
+  before). `--base-fee=0` builds a chain whose base fee stays 0 while blocks
+  stay below the gas target, which benchmarks that need zero-cost
+  transactions rely on. Nethermind, ethrex, and nimbus sidecars now carry
+  `baseFeePerGas` when it differs from 1 gwei, so they describe the same
+  genesis as the stored header. The manifest records the value, and
+  `reproduce` restores it. Nimbus serves a zero-base-fee genesis but
+  rejects every block after it: it reads a base fee of 0 as missing
+  ("Post EIP-1559 header expected to have base fee").
+- **`sequential_recovered_accounts` template.** One entity plants `count`
+  accounts at the addresses that the signatures `(msg_hash, v, r,
+  start_s + i)` recover to, so nobody holds their keys (Nick's method).
+  Each holds a literal `code:`, a `code_pattern:` or no code. Backs the
+  execution-specs keyless EIP-8151 ecrecover benchmark, which steps `s` by
+  one per call instead of passing signatures as call data.
+- **`sequential_pkey_code` template.** One entity plants `count` accounts
+  that hold the same code under sequential private keys, from a literal
+  `code:` or a `code_pattern:`. The code is written straight into state,
+  so code starting with `0xEF` (EIP-3541) is planted as given. Backs the
+  execution-specs EIP-8151 ecrecover benchmarks, whose cold signers must
+  hold code the account code check rejects.
 - **`--fork=amsterdam` for `--client=geth`** (Sepolia spec, go-ethereum
   v1.17.6). The genesis header gets `blockAccessListHash` (EIP-7928, the
   empty-list hash) and `slotNumber = 0` (EIP-7843); the hash is pinned
@@ -222,6 +255,22 @@
   4 GB store, ≈42 min on 350 GB). reth previously ran no Close-time
   compaction at all on its RocksDB history CFs; it now does (a no-op unless
   `--archive`).
+
+### Fixed
+- **No generated account is empty any more (nonce 0, balance 0, no code).**
+  EIP-7523 forbids an empty account in the genesis of a chain merged at
+  genesis, and mainnet holds none. Two paths wrote them.
+  `--account-model=mainnet` drew a plain EOA's nonce size and balance size
+  independently, so about 2% of plain EOAs got a zero nonce with a zero
+  balance; a zero nonce now never draws a zero balance, and both census
+  histograms are still reproduced exactly. A `--spec` entity could also
+  declare one (`kind: eoa` with no balance, nonce or code); the build now
+  rejects it with an error that gives the entity's index and address. State
+  roots under `--account-model=mainnet` change
+  (`e2e_testing.GoldenGiantRoot` is rotated), so datadirs generated with
+  that flag must be regenerated to be free of empty accounts. The default
+  account model never drew one and its roots are unchanged. Fixture entity
+  20 (`zero-balance-eoa`) gets `nonce: 1`.
 
 ### Added
 - **`--account-model=mainnet` draws auto-fill accounts from a mainnet census.**

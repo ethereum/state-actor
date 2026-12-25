@@ -217,11 +217,13 @@ entities:
     balance: "10000000000000000000"
     approximate_size_bytes: 25_000
 
-  # 20. Zero-balance EOA (balance: "0" must be a no-op write that still
-  # creates the account row).
+  # 20. Zero-balance EOA (balance: "0" must still create the account
+  # row). nonce: 1 keeps it from being an empty account (nonce 0,
+  # balance 0, no code), which the build rejects (EIP-7523).
   - kind: eoa
     name: zero-balance-eoa
     balance: "0"
+    nonce: 1
 
   # 21. Hex-string balance form (the parser accepts both decimal and
   # 0x-prefixed; common when copy-pasting from cast / etherscan).
@@ -414,3 +416,47 @@ entities:
       count: 2
       code_pattern: max_diff
       code_size: 0x100
+
+  # ── 34-35. Keyed accounts with code ─────────────────────────────────
+  # sequential_pkey_code: accounts holding code under known keys, one
+  # with a literal 0xEF-prefixed code no transaction could deploy and one
+  # with a code_pattern, so every client writer plants both.
+  - kind: contract
+    template: sequential_pkey_code
+    name: ci-pkey-code-literal
+    parameters:
+      start_pkey: "0x3434343434343434343434343434343434343434343434343434343434343434"
+      count: 2
+      code: "0xef01015b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b"
+  - kind: contract
+    template: sequential_pkey_code
+    name: ci-pkey-code-max-same
+    parameters:
+      start_pkey: "0x3535353535353535353535353535353535353535353535353535353535353535"
+      count: 2
+      code_pattern: max_same
+      code_size: 0x100
+
+  # ── 36-37. Keyless accounts at recovered addresses ──────────────────
+  # sequential_recovered_accounts: accounts at the addresses that
+  # (msg_hash, v, r, start_s + i) recover to, one set as funded EOAs and one
+  # holding a 0xEF-prefixed code.
+  - kind: contract
+    template: sequential_recovered_accounts
+    name: ci-recovered-eoas
+    parameters:
+      msg_hash: "0xacd9ebb616bdc91f339e8b31bb2330bd46172fb7a449418e42cced1ff1dcff82"
+      v: 27
+      r: "0x6fac49a79f4e19a90624d778da7abdcf5833b3f6363a941fd8edf7622cb70432"
+      start_s: 1
+      count: 2
+  - kind: contract
+    template: sequential_recovered_accounts
+    name: ci-recovered-code
+    parameters:
+      msg_hash: "0x1771a2e475ced232cf2b19ec853f8ec7eb1107f0358be364be03dd252c4d73e1"
+      v: 28
+      r: "0x14b569641f679a98fd1fcff95ae86c51e5400a98152368dae8ea5ece5866958a"
+      start_s: 1
+      count: 2
+      code: "0xef01015b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b"
