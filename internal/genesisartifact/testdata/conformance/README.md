@@ -1,6 +1,6 @@
 # Genesis artifact conformance fixture, format version 1
 
-Test data for readers and producers of [the genesis state artifact](../../../../docs/GENESIS_ARTIFACT.md), which is
+Test data for readers and producers of [the genesis state artifact](https://github.com/ethereum/state-actor/blob/main/docs/GENESIS_ARTIFACT.md), which is
 a draft and can change. A JSON parser and a hex decoder are all that a test needs. Data is `0x` and hex digits.
 
 `go run ./scripts/gen-artifact-fixture` writes every file here except this one. With `-archive <file>` it also writes

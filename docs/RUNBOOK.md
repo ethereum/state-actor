@@ -435,7 +435,7 @@ cast chain-id --rpc-url http://<container-ip>:8545   # → 0x539
 **Generate.** The writer is pure Go and needs no Docker.
 
 ```bash
-go run . --client=artifact --db=/data/artifact --target-size=100MB --seed=42
+go run . --client=artifact --db=/tmp/sa-artifact --target-size=100MB --seed=42
 ```
 
 **The 18 files** of an artifact:
@@ -444,12 +444,12 @@ go run . --client=artifact --db=/data/artifact --target-size=100MB --seed=42
 - `code.bin` — each distinct contract code once
 - `state.0.bin` … `state.f.bin` — the accounts and their storage, split by the first hex digit of `keccak256(address)`
 
-`state-actor-manifest.json` and the spec sidecar of a `--spec` run land in the same directory and are not part of the artifact. A run refuses a directory that already holds one of the 18 files.
+`state-actor-manifest.json` and the spec sidecar of a `--spec` run land in the same directory and are not part of the artifact. A run refuses a directory that already holds one of the 18 files or a `streamsort-*` store of a killed run.
 
 **Verify.**
 
 ```bash
-go run . verify-artifact --dir=/data/artifact
+go run . verify-artifact --dir=/tmp/sa-artifact
 ```
 
 The exit codes are those of the built binary (`go build`); `go run` returns 1 for every failure. 0: valid and not refused. 1: invalid or refused. 2: the reader failed or the flags are wrong.
@@ -457,7 +457,7 @@ The exit codes are those of the built binary (`go build`); `go run` returns 1 fo
 **Anchor.** Give the reader the block-0 hash and the `configDigest` that you expect. Take them from a source that depends neither on the artifact nor on its producer, never from `manifest.json` ([anchoring and trust](GENESIS_ARTIFACT.md#10-anchoring-and-trust)):
 
 ```bash
-go run . verify-artifact --dir=/data/artifact \
+go run . verify-artifact --dir=/tmp/sa-artifact \
   --block-hash=0x<expected> --config-digest=0x<expected> --require-anchor
 ```
 
