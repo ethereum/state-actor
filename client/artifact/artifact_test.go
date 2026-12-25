@@ -564,14 +564,24 @@ func TestPopulateKeepsExistingFiles(t *testing.T) {
 	}
 }
 
+func TestPopulateRefusesTheStoresOfAKilledRun(t *testing.T) {
+	cfg := small(t)
+	store := filepath.Join(cfg.DBPath, "streamsort-123")
+	require.NoError(t, os.MkdirAll(store, 0o755))
+	_, err := populate(context.Background(), cfg)
+	require.ErrorIs(t, err, fs.ErrExist)
+	require.ErrorContains(t, err, store)
+	require.Equal(t, []string{"streamsort-123"}, entries(t, cfg.DBPath))
+}
+
 func TestPopulateFailsBeforeItWrites(t *testing.T) {
 	for label, tt := range map[string]struct {
 		edit func(cfg *generator.Config)
 		args []string
 		want string
 	}{
-		"argument":       {func(*generator.Config) {}, []string{"--db=\xff"}, "not valid UTF-8"},
-		"later argument": {func(*generator.Config) {}, []string{"--seed=1", "\xed\xa0\x80"}, "not valid UTF-8"},
+		"argument":       {func(*generator.Config) {}, []string{"--db=\xff"}, `generator: "--db=\xff" is not valid UTF-8`},
+		"later argument": {func(*generator.Config) {}, []string{"--seed=1", "\xed\xa0\x80"}, `generator: "\xed\xa0\x80" is not valid UTF-8`},
 		"gas limit": {func(cfg *generator.Config) {
 			cfg.Genesis = genesis.OrDefault(nil)
 			cfg.Genesis.GasLimit = 100
@@ -729,6 +739,7 @@ func TestManifestIsNotOverwritten(t *testing.T) {
 		yield(word(1), word(1))
 	})}
 	_, runErr := populate(context.Background(), cfg)
+	require.ErrorIs(t, runErr, fs.ErrExist)
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)
 	require.Equal(t, "mine", string(got[:min(len(got), 28)]), "an existing manifest.json was replaced, Populate error: %v", runErr)

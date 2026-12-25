@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -160,7 +161,7 @@ func preflight(cfg *generator.Config, g *genesis.Genesis, opts Options) (*ga.Man
 	}
 	for _, s := range append([]string{opts.Version}, opts.Args...) {
 		if !utf8.ValidString(s) {
-			return nil, errors.New("generator: a string or member name is not valid UTF-8")
+			return nil, fmt.Errorf("generator: %q is not valid UTF-8", s)
 		}
 	}
 	if cfg.DBPath == "" {
@@ -173,6 +174,15 @@ func preflight(cfg *generator.Config, g *genesis.Genesis, opts Options) (*ga.Man
 			return nil, fmt.Errorf("%s: %w", path, fs.ErrExist)
 		case !errors.Is(err, fs.ErrNotExist):
 			return nil, err
+		}
+	}
+	list, err := os.ReadDir(cfg.DBPath)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	for _, e := range list {
+		if strings.HasPrefix(e.Name(), "streamsort-") {
+			return nil, fmt.Errorf("%s: %w", filepath.Join(cfg.DBPath, e.Name()), fs.ErrExist)
 		}
 	}
 

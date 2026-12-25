@@ -8,6 +8,7 @@ import (
 	"maps"
 	"math/big"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -96,7 +97,8 @@ func object(path string, v any, rules []rule) (map[string]any, error) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(obj)) {
 		if !slices.ContainsFunc(rules, func(r rule) bool { return r.name == name }) {
-			return nil, fmt.Errorf("%s.%s: unknown member with value %s", path, name, show(obj[name]))
+			quoted := strconv.Quote(name)
+			return nil, fmt.Errorf("%s.%s: unknown member with value %s", path, quoted[1:len(quoted)-1], show(obj[name]))
 		}
 	}
 	for _, r := range rules {

@@ -232,6 +232,7 @@ func TestManifestMembers(t *testing.T) {
 	digest31 := "0x" + strings.Repeat("00", 31)
 	refusals(t, "osaka", append(tests,
 		edit{"unknown", set("extra", num(1)), "manifest.extra: unknown member with value 1"},
+		edit{"unknown with control characters", set("x\n\u001b[2J", num(1)), `manifest.x\n\x1b[2J: unknown member with value 1`},
 		edit{"format", set("format", "state"), `format: "state" is not "eth-genesis-state"`},
 		edit{"version 2", set("version", num(2)), "version: 2 is not 1"},
 		edit{"version string", set("version", "1"), `version: "1" is not 1`},

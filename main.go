@@ -641,7 +641,9 @@ func verifyArtifact(args []string) int {
 		fmt.Printf("Verdict:           invalid\n")
 		fmt.Printf("Check:             %d\n", violation.Check)
 		fmt.Printf("File:              %s\n", violation.File)
-		fmt.Printf("Offset:            %d\n", violation.Offset)
+		if violation.Offset >= 0 {
+			fmt.Printf("Offset:            %d\n", violation.Offset)
+		}
 		fmt.Printf("Reason:            %s\n", violation.Reason)
 		return 1
 	}

@@ -428,6 +428,9 @@ func TestMainVerifyArtifactExitCodes(t *testing.T) {
 					t.Errorf("output lacks %q:\n%s", want, out)
 				}
 			}
+			if strings.Contains(string(out), "Offset:            -1") {
+				t.Errorf("output shows an offset that does not exist:\n%s", out)
+			}
 		})
 	}
 }
