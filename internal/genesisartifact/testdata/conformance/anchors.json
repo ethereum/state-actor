@@ -1,0 +1,182 @@
+[
+ {
+  "name": "no-value",
+  "artifact": "spec-5.4",
+  "blockHash": null,
+  "configDigest": null,
+  "requireAnchor": false,
+  "valid": true,
+  "anchored": false,
+  "imported": true
+ },
+ {
+  "name": "no-value-required",
+  "artifact": "spec-5.4",
+  "blockHash": null,
+  "configDigest": null,
+  "requireAnchor": true,
+  "valid": true,
+  "anchored": false,
+  "imported": false
+ },
+ {
+  "name": "block-hash",
+  "artifact": "spec-5.4",
+  "blockHash": "0xf2f95c11efe46160c89dcf3c3454568656d8a90ee7af18e41c2b188ff638a7d5",
+  "configDigest": null,
+  "requireAnchor": false,
+  "valid": true,
+  "anchored": false,
+  "imported": true
+ },
+ {
+  "name": "block-hash-required",
+  "artifact": "spec-5.4",
+  "blockHash": "0xf2f95c11efe46160c89dcf3c3454568656d8a90ee7af18e41c2b188ff638a7d5",
+  "configDigest": null,
+  "requireAnchor": true,
+  "valid": true,
+  "anchored": false,
+  "imported": false
+ },
+ {
+  "name": "config-digest",
+  "artifact": "spec-5.4",
+  "blockHash": null,
+  "configDigest": "0xc9f920d3411bef6aad44cb9c0fd319322a6b0a604f13e149ec734ba08c83ab5d",
+  "requireAnchor": false,
+  "valid": true,
+  "anchored": false,
+  "imported": true
+ },
+ {
+  "name": "config-digest-required",
+  "artifact": "spec-5.4",
+  "blockHash": null,
+  "configDigest": "0xc9f920d3411bef6aad44cb9c0fd319322a6b0a604f13e149ec734ba08c83ab5d",
+  "requireAnchor": true,
+  "valid": true,
+  "anchored": false,
+  "imported": false
+ },
+ {
+  "name": "both",
+  "artifact": "spec-5.4",
+  "blockHash": "0xf2f95c11efe46160c89dcf3c3454568656d8a90ee7af18e41c2b188ff638a7d5",
+  "configDigest": "0xc9f920d3411bef6aad44cb9c0fd319322a6b0a604f13e149ec734ba08c83ab5d",
+  "requireAnchor": false,
+  "valid": true,
+  "anchored": true,
+  "imported": true
+ },
+ {
+  "name": "both-required",
+  "artifact": "spec-5.4",
+  "blockHash": "0xf2f95c11efe46160c89dcf3c3454568656d8a90ee7af18e41c2b188ff638a7d5",
+  "configDigest": "0xc9f920d3411bef6aad44cb9c0fd319322a6b0a604f13e149ec734ba08c83ab5d",
+  "requireAnchor": true,
+  "valid": true,
+  "anchored": true,
+  "imported": true
+ },
+ {
+  "name": "other-block-hash",
+  "artifact": "spec-5.4",
+  "blockHash": "0x0100000000000000000000000000000000000000000000000000000000000000",
+  "configDigest": null,
+  "requireAnchor": false,
+  "valid": false,
+  "anchored": false,
+  "imported": false
+ },
+ {
+  "name": "other-block-hash-required",
+  "artifact": "spec-5.4",
+  "blockHash": "0x0100000000000000000000000000000000000000000000000000000000000000",
+  "configDigest": null,
+  "requireAnchor": true,
+  "valid": false,
+  "anchored": false,
+  "imported": false
+ },
+ {
+  "name": "other-config-digest",
+  "artifact": "spec-5.4",
+  "blockHash": null,
+  "configDigest": "0x0100000000000000000000000000000000000000000000000000000000000000",
+  "requireAnchor": false,
+  "valid": false,
+  "anchored": false,
+  "imported": false
+ },
+ {
+  "name": "other-config-digest-required",
+  "artifact": "spec-5.4",
+  "blockHash": null,
+  "configDigest": "0x0100000000000000000000000000000000000000000000000000000000000000",
+  "requireAnchor": true,
+  "valid": false,
+  "anchored": false,
+  "imported": false
+ },
+ {
+  "name": "block-hash-and-other-config-digest",
+  "artifact": "spec-5.4",
+  "blockHash": "0xf2f95c11efe46160c89dcf3c3454568656d8a90ee7af18e41c2b188ff638a7d5",
+  "configDigest": "0x0100000000000000000000000000000000000000000000000000000000000000",
+  "requireAnchor": false,
+  "valid": false,
+  "anchored": false,
+  "imported": false
+ },
+ {
+  "name": "block-hash-and-other-config-digest-required",
+  "artifact": "spec-5.4",
+  "blockHash": "0xf2f95c11efe46160c89dcf3c3454568656d8a90ee7af18e41c2b188ff638a7d5",
+  "configDigest": "0x0100000000000000000000000000000000000000000000000000000000000000",
+  "requireAnchor": true,
+  "valid": false,
+  "anchored": false,
+  "imported": false
+ },
+ {
+  "name": "other-block-hash-and-config-digest",
+  "artifact": "spec-5.4",
+  "blockHash": "0x0100000000000000000000000000000000000000000000000000000000000000",
+  "configDigest": "0xc9f920d3411bef6aad44cb9c0fd319322a6b0a604f13e149ec734ba08c83ab5d",
+  "requireAnchor": false,
+  "valid": false,
+  "anchored": false,
+  "imported": false
+ },
+ {
+  "name": "other-block-hash-and-config-digest-required",
+  "artifact": "spec-5.4",
+  "blockHash": "0x0100000000000000000000000000000000000000000000000000000000000000",
+  "configDigest": "0xc9f920d3411bef6aad44cb9c0fd319322a6b0a604f13e149ec734ba08c83ab5d",
+  "requireAnchor": true,
+  "valid": false,
+  "anchored": false,
+  "imported": false
+ },
+ {
+  "name": "both-other",
+  "artifact": "spec-5.4",
+  "blockHash": "0x0100000000000000000000000000000000000000000000000000000000000000",
+  "configDigest": "0x0100000000000000000000000000000000000000000000000000000000000000",
+  "requireAnchor": false,
+  "valid": false,
+  "anchored": false,
+  "imported": false
+ },
+ {
+  "name": "both-other-required",
+  "artifact": "spec-5.4",
+  "blockHash": "0x0100000000000000000000000000000000000000000000000000000000000000",
+  "configDigest": "0x0100000000000000000000000000000000000000000000000000000000000000",
+  "requireAnchor": true,
+  "valid": false,
+  "anchored": false,
+  "imported": false
+ }
+]

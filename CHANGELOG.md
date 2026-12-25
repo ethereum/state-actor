@@ -15,6 +15,18 @@
   golden dump is regenerated there.
 
 ### Added
+- **`--client=artifact` writes a client-neutral genesis artifact** into `--db`
+  instead of a client database: the chain config, the block-0 header and the
+  whole genesis state, for a client's own importer. It takes the same
+  `--spec`, `--target-size` and genesis flags as the other clients, and no
+  client boots from it. The format,
+  [`docs/GENESIS_ARTIFACT.md`](docs/GENESIS_ARTIFACT.md), is a draft and can
+  change.
+- **`verify-artifact --dir=<dir>`** runs the reader checks of the
+  [genesis artifact format](docs/GENESIS_ARTIFACT.md), prints the state root,
+  block-0 hash and `configDigest`, and compares them with `--block-hash` and
+  `--config-digest` when given. `--require-anchor` refuses an artifact without
+  both.
 - **`--base-fee` sets the genesis base fee** in wei (default 1 gwei, as
   before). `--base-fee=0` builds a chain whose base fee stays 0 while blocks
   stay below the gas target, which benchmarks that need zero-cost

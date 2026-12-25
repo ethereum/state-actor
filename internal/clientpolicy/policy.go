@@ -45,10 +45,10 @@ type FlagValues struct {
 //     by every client.
 func ValidateForClient(client string, fv FlagValues) error {
 	switch client {
-	case "geth", "nethermind", "besu", "reth", "erigon", "ethrex", "nimbus":
+	case "geth", "nethermind", "besu", "reth", "erigon", "ethrex", "nimbus", "artifact":
 		// recognized; per-flag checks below
 	default:
-		return fmt.Errorf("--client=%s is not recognized; valid values: geth, nethermind, besu, reth, erigon, ethrex, nimbus", client)
+		return fmt.Errorf("--client=%s is not recognized; valid values: geth, nethermind, besu, reth, erigon, ethrex, nimbus, artifact", client)
 	}
 
 	// EIP-7864 binary trie — geth-only.
@@ -66,6 +66,8 @@ func ValidateForClient(client string, fv FlagValues) error {
 			return fmt.Errorf("--binary-trie is not supported with --client=ethrex (ethrex does not implement EIP-7864)")
 		case "nimbus":
 			return fmt.Errorf("--binary-trie is not supported with --client=nimbus (Nimbus does not implement EIP-7864)")
+		case "artifact":
+			return fmt.Errorf("--binary-trie is not supported with --client=artifact (artifact format version 1 does not hold an EIP-7864 binary trie)")
 		}
 	}
 

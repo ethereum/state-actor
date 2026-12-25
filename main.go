@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -17,9 +18,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/params"
 
+	"github.com/ethereum/state-actor/client/artifact"
 	"github.com/ethereum/state-actor/client/besu"
 	"github.com/ethereum/state-actor/client/erigon"
 	clientethrex "github.com/ethereum/state-actor/client/ethrex"
@@ -31,6 +34,7 @@ import (
 	"github.com/ethereum/state-actor/genesis"
 	"github.com/ethereum/state-actor/internal/autofill"
 	"github.com/ethereum/state-actor/internal/clientpolicy"
+	"github.com/ethereum/state-actor/internal/genesisartifact"
 	"github.com/ethereum/state-actor/internal/manifest"
 	"github.com/ethereum/state-actor/internal/progress"
 	"github.com/ethereum/state-actor/internal/sizecal"
@@ -52,7 +56,7 @@ var (
 	benchmark  = flag.Bool("benchmark", false, "Run in benchmark mode (print detailed stats)")
 	binaryTrie = flag.Bool("binary-trie", false, "Generate state for binary trie mode (EIP-7864)")
 
-	targetSize = flag.String("target-size", "", "Advisory budget (e.g. '5GB', '500MB') that sizes the auto-fill of 20/10/70 mainnet-shaped synthetic state. Required unless --spec is set. With --spec, fills the headroom after the spec's projected cost; if the spec already meets the target, no auto-fill runs. Not a hard on-disk cap — actual size may vary per client. Honored by geth, besu, nethermind, reth, ethrex, erigon, and nimbus.")
+	targetSize = flag.String("target-size", "", "Advisory budget (e.g. '5GB', '500MB') that sizes the auto-fill of 20/10/70 mainnet-shaped synthetic state. Required unless --spec is set. With --spec, fills the headroom after the spec's projected cost; if the spec already meets the target, no auto-fill runs. Not a hard on-disk cap — actual size may vary per client. Honored by geth, besu, nethermind, reth, ethrex, erigon, nimbus, and artifact.")
 
 	autofillProfile = flag.String("autofill-profile", "mainnet", "Auto-fill byte-split profile: 'mainnet' (20/10/70 account/code/storage, default) or 'accounts' (account-trie only — all EOAs, no contracts/storage). 'accounts' generates account-dominated tries for low-memory big-trie validation; it stays on the streaming DrawEOA path, so all clients must use the same value + --seed for cross-client state-root invariance.")
 	storageModel    = flag.String("storage-model", "normal", "Auto-fill contract storage: 'normal' (default: every contract ~35 KiB of 32-byte random values) or 'mainnet' (slot counts and value lengths calibrated on a mainnet-derived reth store: most contracts hold 1-3 slots, values are compact, and contracts above 1M slots follow a power law with no cap; the contract count follows from the storage budget). Changes the state root; all clients must use the same value + --seed for cross-client state-root invariance. Not supported with --binary-trie.")
@@ -70,12 +74,12 @@ var (
 
 	groupDepth = flag.Int("group-depth", 8, "Binary trie group depth (1-8, default 8). Controls serialization unit size.")
 
-	client = flag.String("client", "geth", "Target Ethereum client: 'geth' (default), 'nethermind', 'besu', 'reth', 'ethrex', 'erigon', or 'nimbus'.")
+	client = flag.String("client", "geth", "Target Ethereum client: 'geth' (default), 'nethermind', 'besu', 'reth', 'ethrex', 'erigon', 'nimbus', or 'artifact'. 'artifact' writes no client database: --db becomes a client-neutral genesis artifact directory (docs/GENESIS_ARTIFACT.md, a draft format).")
 
 	archive = flag.Bool("archive", false, "Configure the generated DB for archive-mode operation.\n"+
 		"  reth: writes StoragesHistory + AccountsHistory + StorageChangeSets + AccountChangeSets at genesis.\n"+
 		"  geth: writes PathDB archive-anchor metadata for --gcmode=archive boots.\n"+
-		"Rejected for besu, nethermind, and nimbus (no archive code path).")
+		"Rejected for besu, nethermind, ethrex, nimbus, and artifact (no archive code path).")
 
 	mdbxFillProfile = flag.String("mdbx-fill-profile", "fresh", "reth only: MDBX B-tree page-fill profile — 'fresh' (dense, default), 'migrated', or 'aged'. "+
 		"Sets MDBX_opt_split_reserve per table so the generated store reproduces a reference node's page fill. Rejected for clients other than reth.")
@@ -89,6 +93,9 @@ func main() {
 	if len(os.Args) >= 2 && os.Args[1] == "reproduce" {
 		reproduce(os.Args[2:])
 		return
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "verify-artifact" {
+		os.Exit(verifyArtifact(os.Args[2:]))
 	}
 
 	flag.Parse()
@@ -438,6 +445,16 @@ func generate(reproducedFrom string) *generator.Stats {
 		if err != nil {
 			log.Fatalf("Failed to populate Nimbus DB: %v", err)
 		}
+
+	case "artifact":
+		var err error
+		stats, err = artifact.Populate(context.Background(), config, artifact.Options{
+			Version: manifest.NewBuild(Version).Version,
+			Args:    os.Args[1:],
+		})
+		if err != nil {
+			log.Fatalf("Failed to write genesis artifact: %v", err)
+		}
 	}
 
 	elapsed := time.Since(start)
@@ -467,7 +484,10 @@ func generate(reproducedFrom string) *generator.Stats {
 	}
 	fmt.Printf("State Root:        %s\n", stats.StateRoot.Hex())
 
-	if genesisConfig != nil {
+	switch {
+	case *client == "artifact":
+		fmt.Printf("Genesis:           in manifest.json (a client needs an importer to boot from it)\n")
+	case genesisConfig != nil:
 		fmt.Printf("Genesis:           included (ready to use without geth init)\n")
 	}
 
@@ -584,6 +604,66 @@ func compositionFromPlan(plan *autofill.Plan) *manifest.Composition {
 		Giants:            plan.Giants,
 		GiantSlots:        plan.GiantSlots,
 	}
+}
+
+func verifyArtifact(args []string) int {
+	fs := flag.NewFlagSet("verify-artifact", flag.ExitOnError)
+	var opts genesisartifact.VerifyOptions
+	dir := fs.String("dir", "", "Artifact directory (required)")
+	hashFlag := func(name, usage string, dst **common.Hash) {
+		fs.Func(name, usage, func(s string) error {
+			*dst = new(common.Hash)
+			return (*dst).UnmarshalText([]byte(s))
+		})
+	}
+	hashFlag("block-hash", "Expected block-0 hash, from a source other than the artifact", &opts.BlockHash)
+	hashFlag("config-digest", "Expected configDigest, from a source other than the artifact", &opts.ConfigDigest)
+	fs.BoolVar(&opts.RequireAnchor, "require-anchor", false, "Refuse an artifact unless both expected values are given")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "Usage: state-actor verify-artifact --dir <artifact-dir> [--block-hash <hex>] [--config-digest <hex>] [--require-anchor]")
+		fs.PrintDefaults()
+	}
+	_ = fs.Parse(args)
+	if *dir == "" || fs.NArg() > 0 {
+		fs.Usage()
+		return 2
+	}
+
+	report, err := genesisartifact.Verify(context.Background(), *dir, opts)
+	var violation *genesisartifact.Violation
+	if err != nil && !errors.As(err, &violation) {
+		fmt.Fprintf(os.Stderr, "verify-artifact: %v\n", err)
+		return 2
+	}
+	fmt.Printf("=== Artifact Verification ===\n")
+	fmt.Printf("Directory:         %s\n", *dir)
+	if violation != nil {
+		fmt.Printf("Verdict:           invalid\n")
+		fmt.Printf("Check:             %d\n", violation.Check)
+		fmt.Printf("File:              %s\n", violation.File)
+		if violation.Offset >= 0 {
+			fmt.Printf("Offset:            %d\n", violation.Offset)
+		}
+		fmt.Printf("Reason:            %s\n", violation.Reason)
+		return 1
+	}
+	anchor := "unanchored"
+	if report.Anchored {
+		anchor = "anchored"
+	}
+	fmt.Printf("Verdict:           valid\n")
+	fmt.Printf("State Root:        %s\n", report.StateRoot.Hex())
+	fmt.Printf("Block Hash:        %s\n", report.BlockHash.Hex())
+	fmt.Printf("Config Digest:     %s\n", report.ConfigDigest.Hex())
+	fmt.Printf("Accounts:          %d\n", report.Accounts)
+	fmt.Printf("Storage Slots:     %d\n", report.Slots)
+	fmt.Printf("Codes:             %d\n", report.Codes)
+	fmt.Printf("Anchor:            %s\n", anchor)
+	if report.Refused {
+		fmt.Printf("Import:            refused, an anchor is required\n")
+		return 1
+	}
+	return 0
 }
 
 // reproduce regenerates a prior run from its state-actor-manifest.json into a

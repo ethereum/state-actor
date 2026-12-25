@@ -188,7 +188,7 @@ func SortedForks() []string {
 // client's writer and e2e suite support it.
 func MaxForkForClient(client string) string {
 	switch client {
-	case "geth", "reth", "besu", "nethermind", "erigon", "ethrex", "nimbus":
+	case "geth", "reth", "besu", "nethermind", "erigon", "ethrex", "nimbus", "artifact":
 		return "amsterdam"
 	default:
 		return DefaultFork

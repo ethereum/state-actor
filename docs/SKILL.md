@@ -7,7 +7,7 @@ description: Use this skill when a user wants to generate, boot, verify, or exte
 
 This is the canonical "how to use this lib" doc for agents. The root [`AGENTS.md`](../AGENTS.md) is a pointer that points here.
 
-state-actor generates client-ready Ethereum databases for geth, reth, besu, nethermind, ethrex, erigon, and nimbus without going through each client's `init` path. You point it at a `--db` path, choose a `--client`, optionally pass a `--spec` declaring concrete entities, and it writes a database the client can boot against directly.
+state-actor generates client-ready Ethereum databases for geth, reth, besu, nethermind, ethrex, erigon, and nimbus without going through each client's `init` path. You point it at a `--db` path, choose a `--client`, optionally pass a `--spec` declaring concrete entities, and it writes a database the client can boot against directly. `--client=artifact` writes a client-neutral [genesis artifact](GENESIS_ARTIFACT.md) instead.
 
 ## Read these first
 
@@ -22,7 +22,7 @@ Read these in this order. The first one is load-bearing — read it before you r
 
 | Flag | What it controls |
 |---|---|
-| `--client` | Which client format to write (`geth`, `reth`, `besu`, `nethermind`, `ethrex`, `erigon`, `nimbus`) |
+| `--client` | Which client format to write (`geth`, `reth`, `besu`, `nethermind`, `ethrex`, `erigon`, `nimbus`), or `artifact` for the client-neutral genesis artifact |
 | `--spec` | Path to a YAML file declaring concrete entities (EOAs, contracts, ERC-20s, EIP-7702 delegations) |
 | `--target-size` | Advisory budget that sizes the auto-fill of synthetic state. Not a hard on-disk cap — actual size may vary per client. |
 
@@ -119,6 +119,15 @@ go run . --db=/tmp/sa-nimbus --client=nimbus --target-size=100MB   # single Rock
 
 `besu`, `nethermind`, `reth`, `ethrex`, `erigon`, and `nimbus` require cgo (RocksDB / MDBX bindings). On macOS, build via Docker — the repo ships per-client Dockerfiles. The per-client on-disk layout and pinned upstream version live in [`client/reth/doc.go`](../client/reth/doc.go), [`client/besu/doc.go`](../client/besu/doc.go), [`client/nethermind/doc.go`](../client/nethermind/doc.go), [`client/ethrex/doc.go`](../client/ethrex/doc.go), [`client/erigon/doc.go`](../client/erigon/doc.go), [`client/nimbus/doc.go`](../client/nimbus/doc.go).
 
+### Write and verify a genesis artifact
+
+```bash
+go run . --client=artifact --db=/tmp/sa-artifact --target-size=100MB
+go run . verify-artifact --dir=/tmp/sa-artifact
+```
+
+There is nothing to boot: the directory is the input of a client's importer. The format, [`GENESIS_ARTIFACT.md`](GENESIS_ARTIFACT.md), is a draft and can change. For the files and for anchoring, see [`RUNBOOK.md#genesis-artifact`](RUNBOOK.md#genesis-artifact).
+
 ### Boot a generated DB on a client
 
 Recipes (state-actor invocation + docker boot command + verification) live in [`RUNBOOK.md`](RUNBOOK.md), one section per client.
@@ -165,10 +174,10 @@ The cross-client genesis-root invariant says: same `--seed`, same spec, same cli
 
 ## Constraints & gotchas
 
-- **Besu / reth / nethermind / ethrex / erigon / nimbus require Docker** for the writer side (cgo dependencies; no native build on macOS). Only geth has a pure-Go writer.
+- **Besu / reth / nethermind / ethrex / erigon / nimbus require Docker** for the writer side (cgo dependencies; no native build on macOS). Only `geth` and `artifact` have pure-Go writers.
 - **`--seed=0` is a footgun**: `main.go` rewrites it to `time.Now().UnixNano()`, i.e. randomises. For determinism use any non-zero seed. Bench convention is `--seed=42`.
 - **`--target-size` is required when `--spec` is not set**: drives the mainnet-shaped auto-fill (20 % account-trie / 10 % bytecode / 70 % storage) over the whole budget. With `--spec`, spec entities count first; the auto-fill fills the headroom on top. If the spec alone exceeds the budget, `internal/specbuild` truncates the entity list to the longest prefix that fits and emits a `--target-size … truncated spec at entity[N]` warning to stderr; no auto-fill runs in that case.
-- **`--archive` is geth/reth only**: rejected for besu, nethermind, ethrex, and nimbus; accepted but a no-op for erigon.
+- **`--archive` is geth/reth only**: rejected for besu, nethermind, ethrex, nimbus, and artifact; accepted but a no-op for erigon.
 - **`--mdbx-fill-profile` / `--mdbx-fill` are reth-only**: rejected for every other client.
 - **`--binary-trie` is geth-only** (EIP-7864).
 - **When using `--spec` alone, omit `--target-size`** — that way no auto-fill runs on top and random EOAs can't collide with spec-derived addresses. Set both only when you want the auto-fill to pad the headroom.

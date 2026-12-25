@@ -1,14 +1,29 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core/types"
+
+	"github.com/ethereum/state-actor/client/artifact"
+	"github.com/ethereum/state-actor/client/geth"
+	"github.com/ethereum/state-actor/generator"
+	"github.com/ethereum/state-actor/genesis"
+	"github.com/ethereum/state-actor/internal/e2e_testing"
+	"github.com/ethereum/state-actor/internal/genesisartifact"
+	"github.com/ethereum/state-actor/internal/syscontracts"
 )
 
 // TestMainBenchmarkPrintsStats verifies the --benchmark flag's stdout
@@ -329,5 +344,252 @@ func readJSON(t *testing.T, path string, out any) {
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		t.Fatalf("parse %s: %v", path, err)
+	}
+}
+
+func writeArtifact(t *testing.T) (dir string, root, block, digest common.Hash) {
+	t.Helper()
+	dir = t.TempDir()
+	cfg := generator.Config{DBPath: dir, GenesisAccounts: map[common.Address]*types.StateAccount{{19: 1}: {Nonce: 1}}}
+	if _, err := artifact.Populate(context.Background(), cfg, artifact.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := genesisartifact.Verify(context.Background(), dir, genesisartifact.VerifyOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir, r.StateRoot, r.BlockHash, r.ConfigDigest
+}
+
+func TestMainVerifyArtifactExitCodes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping verify-artifact e2e in short mode")
+	}
+	bin := buildStateActor(t)
+	dir, root, block, digest := writeArtifact(t)
+	broken, _, _, _ := writeArtifact(t)
+	part := filepath.Join(broken, "state.3.bin")
+	content, err := os.ReadFile(part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content[len(content)-1] ^= 1
+	if err := os.WriteFile(part, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := common.Hash{1}.Hex()
+
+	for _, tc := range []struct {
+		name string
+		args []string
+		code int
+		want []string
+	}{
+		{"valid", []string{"--dir", dir}, 0, []string{
+			"Verdict:           valid",
+			"State Root:        " + root.Hex(),
+			"Block Hash:        " + block.Hex(),
+			"Config Digest:     " + digest.Hex(),
+			"Anchor:            unanchored",
+		}},
+		{"anchored", []string{"--dir", dir, "--block-hash", block.Hex(), "--config-digest", digest.Hex(), "--require-anchor"}, 0,
+			[]string{"Anchor:            anchored"}},
+		{"refused", []string{"--dir", dir, "--block-hash", block.Hex(), "--require-anchor"}, 1,
+			[]string{"Verdict:           valid", "Anchor:            unanchored", "Import:            refused"}},
+		{"other block hash", []string{"--dir", dir, "--block-hash", other}, 1,
+			[]string{"Verdict:           invalid", "Check:             8", "File:              manifest.json"}},
+		{"other digest", []string{"--dir", dir, "--config-digest", other}, 1, []string{"Check:             8"}},
+		{"broken part", []string{"--dir", broken}, 1,
+			[]string{"Verdict:           invalid", "Check:             4", "File:              state.3.bin", "Offset:            28", "Reason:            crc "}},
+		{"no directory", []string{"--dir", filepath.Join(dir, "none")}, 2, []string{"verify-artifact: "}},
+		{"no --dir", nil, 2, []string{"Usage: state-actor verify-artifact"}},
+		{"extra argument", []string{"--dir", dir, "extra"}, 2, []string{"Usage: state-actor verify-artifact"}},
+		{"unknown flag", []string{"--dir", dir, "--anchor"}, 2, []string{"-anchor"}},
+		{"short block hash", []string{"--dir", dir, "--block-hash", "0x00"}, 2, []string{"hex string has length 2, want 64"}},
+		{"long digest", []string{"--dir", dir, "--config-digest", digest.Hex() + "00"}, 2, []string{"hex string has length 66, want 64"}},
+		{"not hex", []string{"--dir", dir, "--block-hash", "0x" + strings.Repeat("z", 64)}, 2, []string{"invalid hex string"}},
+		{"no 0x", []string{"--dir", dir, "--block-hash", block.Hex()[2:]}, 2, []string{"hex string without 0x prefix"}},
+		{"empty digest", []string{"--dir", dir, "--config-digest="}, 2, []string{"hex string has length 0, want 64"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := exec.Command(bin, append([]string{"verify-artifact"}, tc.args...)...).CombinedOutput()
+			code := 0
+			var exit *exec.ExitError
+			if errors.As(err, &exit) {
+				code = exit.ExitCode()
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if code != tc.code {
+				t.Fatalf("exit code %d, want %d\n%s", code, tc.code, out)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(string(out), want) {
+					t.Errorf("output lacks %q:\n%s", want, out)
+				}
+			}
+			if strings.Contains(string(out), "Offset:            -1") {
+				t.Errorf("output shows an offset that does not exist:\n%s", out)
+			}
+		})
+	}
+}
+
+func runStateActor(t *testing.T, bin string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command(bin, args...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("state-actor %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return string(out)
+}
+
+func readArtifact(t *testing.T, dir string) (files map[string]string, generatorMember map[string]any) {
+	t.Helper()
+	files = map[string]string{}
+	for _, name := range genesisartifact.DataNames() {
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name] = string(raw)
+	}
+	var m map[string]any
+	readJSON(t, filepath.Join(dir, genesisartifact.ManifestName), &m)
+	generatorMember, _ = m["generator"].(map[string]any)
+	delete(m, "generator")
+	rest, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files[genesisartifact.ManifestName] = string(rest)
+	return files, generatorMember
+}
+
+func TestMainArtifactReproduce(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping artifact e2e in short mode")
+	}
+	bin := buildStateActor(t)
+	first := filepath.Join(t.TempDir(), "artifact")
+	second := filepath.Join(t.TempDir(), "reproduced")
+	args := []string{"--client", "artifact", "--db", first, "--spec", "examples/spec-minimal.yaml", "--target-size", "2MB", "--seed", "42"}
+
+	generated := runStateActor(t, bin, args...)
+	root := extractField(t, generated, "State Root:")
+	if got := extractField(t, generated, "Genesis:"); got != "in manifest.json (a client needs an importer to boot from it)" {
+		t.Errorf("Genesis line: %q", got)
+	}
+	verified := runStateActor(t, bin, "verify-artifact", "--dir", first)
+	if got := extractField(t, verified, "State Root:"); got != root {
+		t.Fatalf("verify-artifact state root %s, generate %s", got, root)
+	}
+
+	reproduced := runStateActor(t, bin, "reproduce", "--manifest", extractField(t, generated, "Manifest:"), "--db", second)
+	if !strings.Contains(reproduced, "Reproduction: PASS") {
+		t.Fatalf("reproduce did not pass:\n%s", reproduced)
+	}
+	again := runStateActor(t, bin, "verify-artifact", "--dir", second)
+	for _, label := range []string{"State Root:", "Block Hash:", "Config Digest:", "Accounts:", "Storage Slots:", "Codes:"} {
+		if a, b := extractField(t, verified, label), extractField(t, again, label); a != b {
+			t.Errorf("%s %s, after reproduce %s", label, a, b)
+		}
+	}
+
+	firstFiles, firstGenerator := readArtifact(t, first)
+	secondFiles, _ := readArtifact(t, second)
+	for name, content := range firstFiles {
+		if content != secondFiles[name] {
+			t.Errorf("%s differs after reproduce", name)
+		}
+	}
+
+	var run struct {
+		StateActor struct {
+			Version string `json:"version"`
+		} `json:"state_actor"`
+	}
+	readJSON(t, filepath.Join(first, "state-actor-manifest.json"), &run)
+	var passed []any
+	for _, a := range args {
+		passed = append(passed, a)
+	}
+	if run.StateActor.Version == "" || firstGenerator["version"] != run.StateActor.Version {
+		t.Errorf("generator.version %v, run manifest %q", firstGenerator["version"], run.StateActor.Version)
+	}
+	if !reflect.DeepEqual(firstGenerator["args"], passed) {
+		t.Errorf("generator.args %v, want %v", firstGenerator["args"], passed)
+	}
+}
+
+func TestMainArtifactFlags(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping artifact e2e in short mode")
+	}
+	bin := buildStateActor(t)
+	dir := filepath.Join(t.TempDir(), "artifact")
+	base := []string{"--client", "artifact", "--db", dir, "--target-size", "1MB"}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--binary-trie"}, "--binary-trie is not supported with --client=artifact (artifact format version 1"},
+		{[]string{"--archive"}, "--archive is only supported on geth, reth, and erigon (no-op for erigon); got --client=artifact"},
+		{[]string{"--mdbx-fill-profile", "migrated"}, "only supported with --client=reth; got --client=artifact"},
+		{[]string{"--mdbx-fill", "HashedAccounts=0.6"}, "only supported with --client=reth; got --client=artifact"},
+	} {
+		out, err := exec.Command(bin, append(slices.Clone(base), tc.args...)...).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), tc.want) {
+			t.Errorf("%v: err %v, output lacks %q:\n%s", tc.args, err, tc.want, out)
+		}
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Fatalf("%v: the artifact directory was created", tc.args)
+		}
+	}
+
+	runStateActor(t, bin, append(slices.Clone(base), "--fork", "amsterdam")...)
+	runStateActor(t, bin, "verify-artifact", "--dir", dir)
+	config, err := os.ReadFile(filepath.Join(dir, genesisartifact.ManifestName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(config), `"amsterdamTime":0`) {
+		t.Errorf("--fork amsterdam is not in the manifest:\n%s", config)
+	}
+
+	out, err := exec.Command(bin, base...).CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "file already exists") {
+		t.Errorf("a second run into the same directory: err %v\n%s", err, out)
+	}
+}
+
+func TestMainArtifactStateRootEqualsGeth(t *testing.T) {
+	writers := map[string]func(generator.Config) (*generator.Stats, error){
+		"geth": func(cfg generator.Config) (*generator.Stats, error) {
+			return geth.Populate(context.Background(), cfg, geth.Options{})
+		},
+		"artifact": func(cfg generator.Config) (*generator.Stats, error) {
+			return artifact.Populate(context.Background(), cfg, artifact.Options{})
+		},
+	}
+	stats := map[string]*generator.Stats{}
+	for client, populate := range writers {
+		g, err := genesis.BuildSynthetic("osaka", nil, 0, 0, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := generator.Config{
+			DBPath:   filepath.Join(t.TempDir(), client, "chaindata"),
+			Seed:     e2e_testing.CISpecSeed,
+			Genesis:  g,
+			PreAlloc: e2e_testing.LoadCISpecPreAlloc(t, "examples/full-matrix-spec-feature.yaml", client),
+		}
+		syscontracts.AddCanonicalSystemContracts(&cfg)
+		if stats[client], err = populate(cfg); err != nil {
+			t.Fatalf("%s: %v", client, err)
+		}
+	}
+	if got, want := stats["artifact"].StateRoot, stats["geth"].StateRoot; got != want {
+		t.Fatalf("state root of artifact %s, of geth %s", got, want)
 	}
 }

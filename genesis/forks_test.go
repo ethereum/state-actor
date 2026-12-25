@@ -94,6 +94,7 @@ func TestDefaultForkForClient_StaysOnMainnetFork(t *testing.T) {
 		{"erigon", "osaka"},
 		{"ethrex", "osaka"},
 		{"nimbus", "osaka"},
+		{"artifact", "osaka"},
 		// Unknown client: MaxForkForClient falls back to DefaultFork.
 		{"unknown", DefaultFork},
 	}
@@ -105,7 +106,7 @@ func TestDefaultForkForClient_StaysOnMainnetFork(t *testing.T) {
 			t.Errorf("DefaultForkForClient(%q) is past MaxForkForClient", tc.client)
 		}
 	}
-	for _, c := range []string{"geth", "ethrex", "erigon", "nethermind", "besu", "reth", "nimbus"} {
+	for _, c := range []string{"geth", "ethrex", "erigon", "nethermind", "besu", "reth", "nimbus", "artifact"} {
 		if got := MaxForkForClient(c); got != "amsterdam" {
 			t.Errorf("MaxForkForClient(%s) = %q, want amsterdam", c, got)
 		}
